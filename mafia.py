@@ -449,6 +449,18 @@ def sid_render(events, cycles, sr=22050):
     return out
 
 
+def snd_daten():
+    data = json.loads(zlib.decompress(base64.b85decode("".join(SND_BLOB.split()))))
+    logs = {}
+    for n, (cycles, flat) in data.items():
+        ev, t = [], 0
+        for j in range(0, len(flat), 3):
+            t += flat[j]
+            ev.append((t, flat[j + 1], flat[j + 2]))
+        logs[int(n)] = (ev, cycles)
+    return logs
+
+
 class Sound:
     """Spielt die Effekte ueber pygame; ohne pygame oder Soundkarte bleibt es still."""
 
@@ -465,14 +477,7 @@ class Sound:
         except Exception:                # kein pygame, kein Audiogeraet, ...
             return
         self.ok = True
-        data = json.loads(zlib.decompress(base64.b85decode("".join(SND_BLOB.split()))))
-        self.logs = {}
-        for n, (cycles, flat) in data.items():
-            ev, t = [], 0
-            for j in range(0, len(flat), 3):
-                t += flat[j]
-                ev.append((t, flat[j + 1], flat[j + 2]))
-            self.logs[int(n)] = (ev, cycles)
+        self.logs = snd_daten()
         import threading
         threading.Thread(target=self._render_all, daemon=True).start()
 
@@ -537,6 +542,7 @@ class Screen:
         self.cells = [[(" ", 0, 9)] * W for _ in range(H)]
         self.row = self.col = 0
         self.status_text = ""
+        self.info_text = ""
         self.sound = None
 
     def cls(self, border=None, bg=None, ink=None):
@@ -602,13 +608,17 @@ class Screen:
         self.flush()
         self.be.sleep(sec)
 
-    def key(self, timeout=None):
+    def key(self, timeout=None, auto="\n"):
+        """Taste lesen. `auto` ist die Antwort, die im Netzspiel fuer einen
+        Spieler gegeben wird, dessen Zeit abgelaufen ist oder der fehlt."""
         self.flush()
-        return self.be.read(timeout)
+        return self.be.read(timeout, auto)
 
-    def keys(self, valid):
+    def keys(self, valid, auto=None):
+        if auto is None:                  # nein / nichts / letzter Menuepunkt
+            auto = "n" if "n" in valid else "0" if "0" in valid else valid[-1]
         while True:
-            k = self.key()
+            k = self.key(None, auto)
             if k and len(k) == 1 and k in valid:
                 return k
 
@@ -722,13 +732,22 @@ class CursesBackend:
                            self.attr(1 if s.border != 1 else 0, s.border))
             except self.c.error:
                 pass
+        info = getattr(s, "info_text", "")
+        if info:                          # Netzspiel: Verbindungen und Zeit
+            row = oy + H + 1 if oy + H + 1 < rows else 0 if oy > 0 else -1
+            if row >= 0:
+                try:
+                    scr.addstr(row, ox, info.upper()[:min(cols - ox - 1, W * sx)],
+                               self.attr(7 if s.border != 7 else 0, s.border))
+                except self.c.error:
+                    pass
         scr.refresh()
 
     def sleep(self, sec):
         self.c.napms(int(sec * 1000))
         self.c.flushinp()
 
-    def read(self, timeout=None):
+    def read(self, timeout=None, auto=None):
         c = self.c
         self.scr.timeout(-1 if timeout is None else int(timeout * 1000))
         try:
@@ -784,6 +803,8 @@ class Player:
         self.s9 = 0               # Bonus aus der Safeknacker-Anleitung
         self.ll = 0               # zuletzt besuchter Ort
         self.x5 = self.x6 = 0     # Geldtransport / Buergermeister erledigt
+        self.raus = False         # Netzspiel: aus dem Spiel entfernt
+        self.skips = 0            # Netzspiel: in Folge ausgesetzte Zuege
 
 
 def val(text):
@@ -823,6 +844,8 @@ class Game:
         self.la = self.ln = 0
         self.kf = "ks"            # Kampfschauplatz
         self.win = 0              # Sieger des letzten Kampfes
+        self.neg_ok = True        # negative Eingaben wie im Original zulassen
+        self.netz = None          # NetBackend im Netzspiel
 
     # ---- Hilfen -----------------------------------------------------------
     @property
@@ -837,6 +860,14 @@ class Game:
         """sys so,n - Rueckgabe: Dauer in Sekunden, 0 ohne Ton."""
         snd = self.s.sound
         return snd.play(n) if snd else 0
+
+    def frage(self, i):
+        """Netzspiel: Spieler i (0 = irgendeiner) ist jetzt mit Eingaben dran."""
+        if self.netz:
+            self.netz.frage(self.players[i].name if i else None)
+
+    def aktive(self):
+        return [i for i in range(1, self.sz + 1) if not self.players[i].raus]
 
     def datum(self):
         return "%d-%d" % (1925 + self.month // 12, self.month % 12 + 1)
@@ -910,6 +941,17 @@ class Game:
     def neues_spiel(self):
         s = self.s
         self.__init__(s, self.rng, self.savefile)
+        self.regeln()
+        while True:                                   # 205
+            s.cls(9, 9, 0)
+            self.sz = self.num("spieleranzahl:")
+            if 1 <= self.sz <= 4:
+                break
+        for i in range(1, self.sz + 1):               # 210
+            self.spieler_anlegen(i)
+
+    def regeln(self):
+        s = self.s
         while True:                                   # 170
             s.cls(9, 9, 0)
             self.x9 = self.num("spielende (1928-1978):")
@@ -922,29 +964,73 @@ class Game:
             self.x8 = val(s.input(6))
             if 0.1 <= self.x8 <= 2:
                 break
-        while True:                                   # 205
-            s.cls(9, 9, 0)
-            self.sz = self.num("spieleranzahl:")
-            if 1 <= self.sz <= 4:
-                break
-        for i in range(1, self.sz + 1):               # 210
-            s.cls()
-            s.at(6, 0)
+
+    def spieler_anlegen(self, i, name=None):
+        s = self.s
+        s.cls(9, 9, 0)
+        s.at(6, 0)
+        if name is None:
             name = self.name_in(" name spieler %d: " % i)
-            s._nl()
-            gang = self.name_in(" bandenname: ")
-            P = Player(name, gang)
-            self.players.append(P)
-            s.cls()                                   # 300
-            s.say("eigenschaften:")
-            kr = self.wuerfeln("kraft:")
-            in_ = self.wuerfeln("intelligenz:") | 30  # Zeile 311: "x or 30"
-            bt = self.wuerfeln("brutalitaet:")
-            s.say("energie: 5")
-            P.gang = [Gangster(name, 0, 5, kr, in_, bt)]
-            P.ka = self.R(5) * 500 + 5000
-            s.say("kapital: %d $" % P.ka)
-            s.pause()
+        else:
+            s.write(" spieler %d: %s\n" % (i, name))
+        s._nl()
+        gang = self.name_in(" bandenname: ")
+        P = Player(name, gang)
+        self.players.append(P)
+        s.cls()                                       # 300
+        s.say("eigenschaften:")
+        kr = self.wuerfeln("kraft:")
+        in_ = self.wuerfeln("intelligenz:") | 30      # Zeile 311: "x or 30"
+        bt = self.wuerfeln("brutalitaet:")
+        s.say("energie: 5")
+        P.gang = [Gangster(name, 0, 5, kr, in_, bt)]
+        P.ka = self.R(5) * 500 + 5000
+        s.say("kapital: %d $" % P.ka)
+        s.pause()
+
+    def netz_start(self):
+        """Netzspiel: der erste verbundene Spieler richtet das Spiel ein."""
+        s, be = self.s, self.netz
+        self.__init__(s, self.rng, self.savefile)
+        self.netz = be
+        be.neu()
+        s.cls(9, 9, 0)
+        s.at(11, 8)
+        s.write("warte auf spieler...")
+        s.flush()
+        be.zug(be.warte_erster())
+        if os.path.exists(self.savefile):
+            s.cls(9, 9, 0)
+            s.say("es gibt einen gespeicherten spielstand. weiterspielen?")
+            if s.yesno("(j/n)") and self.laden():
+                self.netz = be
+                be.spieler = [P.name for P in self.players[1:]]
+                be.raus = {P.name for P in self.players[1:] if P.raus}
+                be.timer = True
+                return True
+            self.__init__(s, self.rng, self.savefile)
+            self.netz = be
+        self.regeln()
+        s.cls(9, 9, 0)
+        s.say("negative zahlen bei alkohol und schmiergeld zulassen wie im "
+              "original (ein schlupfloch)?")
+        self.neg_ok = s.yesno("(j/n)")
+        while True:                                   # Lobby
+            namen = be.namen()[:4]
+            s.cls(9, 9, 0)
+            s.say(" mitspieler ", rev=True)
+            for n in namen:
+                s.say(n)
+            s.say("%s: enter startet das spiel." % be.asked, 2)
+            if s.key(0.5) == "\n" and namen:
+                break
+        self.sz = len(namen)
+        be.spieler = list(namen)
+        be.timer = True
+        for i, n in enumerate(namen, 1):
+            be.zug(n)
+            self.spieler_anlegen(i, n)
+        return False
 
     def name_in(self, prompt):
         s = self.s
@@ -955,6 +1041,8 @@ class Game:
             x = s.input(13).strip()
             if x:
                 return x
+            if self.netz and self.netz.ist_auto():
+                return "namenlose"
             s.at(r, 0)
 
     def wuerfeln(self, label):
@@ -973,7 +1061,7 @@ class Game:
 
     # ---- Speichern / Laden --------------------------------------------------
     def speichern(self):
-        d = {k: v for k, v in self.__dict__.items() if k not in ("s", "rng", "players", "savefile")}
+        d = {k: v for k, v in self.__dict__.items() if k not in ("s", "rng", "players", "savefile", "netz")}
         d["players"] = [None] + [dict(p.__dict__, gang=[g.__dict__ for g in p.gang])
                                  for p in self.players[1:]]
         tmp = self.savefile + ".tmp"
@@ -1004,42 +1092,79 @@ class Game:
 
     # ---- Hauptschleife ------------------------------------------------------
     def run(self, resume=False):
-        s = self.s
         while True:
             if resume:
                 resume = False
+                if self.netz:
+                    self.netz.zug(self.P.name, self.P.skips > 0)
+                self.zugmenue()
             else:
                 self.sp += 1                              # 1010
                 if self.sp == self.sz + 1:
                     self.sp = 1
+                    self.frage(0)
                     self.spielstand()
                     self.month += 1
                     if 1925 + self.month // 12 == self.x9:
                         return self.ende()
-                self.zugbeginn()                          # 4000
-                P = self.P
-                if P.ra == 10 and P.x5 > 0 and P.x6 > 0:  # 1011
-                    s.cls(0, 0, 7)
-                    s.at(8, 0)
-                    s.say("ganz chicago gehoert dir!", 0, rev=True)
-                    s.say("%s ist der chef der unterwelt. der geldtransport ist "
-                          "gepluendert, der buergermeister tot." % P.name)
-                    s.pause()
+                if self.netz:
+                    if not self.aktive():
+                        return self.ende()
+                    if self.P.raus:
+                        continue
+                    self.netz.zug(self.P.name, self.P.skips > 0)
+                if self.zug() == "sieg":
                     return self.ende()
-                self.ms = TR[P.tm]                        # 1012
-                P.nr = P.ra
-                P.ll = 0
-                if P.jo:
-                    self.job()
-                    continue
-                P.gf = int(P.gf * 100) / 100              # 1013
-                if P.gs:
-                    P.gs -= 1                             # 1500
-                    s.cls(0, 6, 15)
-                    s.say("du sitzt im knast. %d monat(e) hast du noch vor dir..." % (P.gs + 1))
-                    s.pause()
-                    continue
-            self.zugmenue()
+            if self.netz:
+                self.zug_ende()
+
+    def zug(self):
+        s = self.s
+        self.zugbeginn()                                  # 4000
+        P = self.P
+        if P.ra == 10 and P.x5 > 0 and P.x6 > 0:          # 1011
+            s.cls(0, 0, 7)
+            s.at(8, 0)
+            s.say("ganz chicago gehoert dir!", 0, rev=True)
+            s.say("%s ist der chef der unterwelt. der geldtransport ist "
+                  "gepluendert, der buergermeister tot." % P.name)
+            s.pause()
+            return "sieg"
+        self.ms = TR[P.tm]                                # 1012
+        P.nr = P.ra
+        P.ll = 0
+        if P.jo:
+            return self.job()
+        P.gf = int(P.gf * 100) / 100                      # 1013
+        if P.gs:
+            P.gs -= 1                                     # 1500
+            s.cls(0, 6, 15)
+            s.say("du sitzt im knast. %d monat(e) hast du noch vor dir..." % (P.gs + 1))
+            return s.pause()
+        if self.netz:                                     # Netzspiel: jeden Zug sichern
+            try:
+                self.speichern()
+            except OSError:
+                pass
+        self.zugmenue()
+
+    def zug_ende(self):
+        """Netzspiel: fehlende Spieler setzen aus und fliegen nach 10 Zuegen."""
+        s, P = self.s, self.P
+        if not self.netz.abwesend(P.name):
+            P.skips = 0
+            return
+        P.skips += 1
+        if P.skips < 10:
+            return
+        P.raus = True
+        P.kg = P.gs = 0
+        self.uk = [0 if u == self.sp else u for u in self.uk]
+        self.netz.raus.add(P.name)
+        self.frage(0)
+        s.cls(0, 0, 15)
+        s.say("%s hat zehn zuege gefehlt und ist aus dem spiel." % P.name)
+        s.pause()
 
     def zugmenue(self):
         s = self.s
@@ -1057,9 +1182,10 @@ class Game:
             s.say("2 - durch die stadt gehen")
             s.say("3 - bandenkrieg")
             s.say("4 - naechster spieler")
-            s.say("5 - spiel speichern", 2, ink=2)
-            s.say("6 - spiel beenden", ink=2)
-            k = s.keys("123456")
+            if not self.netz:
+                s.say("5 - spiel speichern", 2, ink=2)
+                s.say("6 - spiel beenden", ink=2)
+            k = s.keys("1234" if self.netz else "123456", "4")
             if k == "4":
                 return
             if k == "5":
@@ -1114,7 +1240,7 @@ class Game:
         s.say("spieler:        kapital: punkte:")
         for P in self.players[1:]:
             s._nl()
-            s.write(P.name)
+            s.write(("(" + P.name + ")") if P.raus else P.name)
             s.at(s.row, 15)
             s.write("%s $" % fmt(P.ka))
             s.at(s.row, 27)
@@ -1125,7 +1251,8 @@ class Game:
     def ende(self):                                       # 40100
         s = self.s
         self.spielstand()
-        ps = self.players[1:]
+        self.frage(0)
+        ps = [P for P in self.players[1:] if not P.raus] or self.players[1:]
         best = max(P.gf for P in ps)
         sieger = [P for P in ps if P.gf == best]
         s.cls(1, 1, 6)
@@ -1290,7 +1417,7 @@ class Game:
                 s.status_text = "schritte: %d   m=menue  l=legende" % self.ms
                 under = s.cells[P.po // W][P.po % W]
                 s.put(P.po // W, P.po % W, "☻", 2 if blink else 1, 12)
-                k = s.key(0.35)
+                k = s.key(0.35, "m")
                 s.cells[P.po // W][P.po % W] = under
                 if k is None:
                     blink = not blink
@@ -1406,9 +1533,11 @@ class Game:
                 q = TK[P.tm] - P.ta
                 if q < x:
                     x = q
+                if x < 0 and (self.netz or not self.neg_ok):
+                    x = 0
                 while True:
                     y = self.num("wieviele willst du (0-%d)?" % x)
-                    if y <= x:
+                    if y <= x and (y >= 0 or self.neg_ok):
                         break
                 if y == 0:
                     return
@@ -1426,7 +1555,7 @@ class Game:
                   "%d $ pro fass!'" % x, 0)
             while True:
                 y = self.num("wieviel gibst du ab (0-%d)?" % P.ta)
-                if y <= P.ta:
+                if y <= P.ta and (y >= 0 or self.neg_ok):
                     break
             if y == 0:
                 return
@@ -1937,7 +2066,7 @@ class Game:
         s.say("1 angebotenes geld nehmen")
         s.say("2 laden demolieren")
         s.say("3 besitzer fertigmachen")
-        k = s.keys("123")
+        k = s.keys("123", "1")
         if k == "1":
             return
         if k == "2":
@@ -2081,7 +2210,7 @@ class Game:
                 s.write(str(rd[i]), rev=True, ink=1)
             s.at(15, 0)
             s.write("%-40s" % ton, ink=7)
-            k = s.key()
+            k = s.key(None, "1")
             x = {"1": 0, "2": 1, "3": 2, "F1": 0, "F3": 1, "F5": 2}.get(k)
             if x is None:
                 continue
@@ -2134,7 +2263,7 @@ class Game:
                   "bezahlen.'", 0)
             x = self.num("wieviele monate:")
             p = self.p = 1000 * x
-            if x == 0:
+            if x == 0 or (x < 0 and not self.neg_ok):
                 return
             if P.ka < p:
                 s.say("'sie sind ja gar nicht fluessig!'")
@@ -2145,7 +2274,7 @@ class Game:
             s.say("'besten dank! nehmen sie bitte den hinterausgang!'")
             P.po = 911
             return s.pause()
-        liste = [i for i in range(1, self.sz + 1) if self.players[i].gs]   # 21100
+        liste = [i for i in self.aktive() if self.players[i].gs]          # 21100
         if self.R(3) == 0 and P.ra > 4:
             liste.append(0)
         if not liste:
@@ -2176,6 +2305,7 @@ class Game:
             P.gang.append(Gangster("knasti", 0, 5, 10, 5, 40))
             return
         Q = self.players[i]                               # 21250
+        self.frage(i)
         while True:
             s.cls()
             s.say(" %s! " % Q.name, rev=True)
@@ -2183,6 +2313,7 @@ class Game:
             y = self.num("wieviel zahlst du zum dank (0-%s)?" % fmt(Q.ka))
             if 0 <= y <= Q.ka:
                 break
+        self.frage(self.sp)
         Q.ka -= y
         P.ka += y
         Q.gs = 0
@@ -2409,7 +2540,7 @@ class Game:
     def bandenkrieg(self):
         s, P = self.s, self.P
         s.cls()
-        if self.sz == 1:
+        if len(self.aktive()) == 1:
             s.say("im solo-spiel nicht moeglich!")
             return s.pause()
         if self.month < 4:
@@ -2420,7 +2551,7 @@ class Game:
         s.write("bandenkrieg!")
         s.at(7, 0)
         s.say(" mit wem willst du dich anlegen:", 0)
-        for i in range(1, self.sz + 1):
+        for i in self.aktive():
             if i != self.sp:
                 Q = self.players[i]
                 s._nl()
@@ -2430,7 +2561,7 @@ class Game:
             us = int(s.keys("01234"))
             if us == 0:
                 return
-            if 1 <= us <= self.sz and us != self.sp:
+            if us in self.aktive() and us != self.sp:
                 break
         U = self.players[us]
         if U.gs:
@@ -2444,9 +2575,11 @@ class Game:
         s.say("%s, beim pluendern deines gegners findest du %d $. dazu "
               "erbeutest du seinen alkoholvorrat." % (A.name, p))
         if B.tm != 0:
+            self.frage(a)
             s.say("willst du auch noch den %s mitnehmen?" % TM[B.tm])
             if s.yesno("(j/n)"):
                 A.tm, B.tm = B.tm, 0
+            self.frage(self.sp)
         A.ka += p
         B.ka -= p
         A.ag |= B.ag & 1
@@ -2673,9 +2806,10 @@ class Game:
             MOVE = {"w": -40, "s": 40, "a": -1, "d": 1,
                     "UP": -40, "DOWN": 40, "LEFT": -1, "RIGHT": 1}
             blink = True
+            self.frage(p1 if side == 1 else p2)
             while True:
                 draw(f, blink)
-                k = s.key(0.3)
+                k = s.key(0.3, "q")
                 if k is None:
                     blink = not blink
                     continue
@@ -2689,7 +2823,7 @@ class Game:
                     msg[0] = "schiessen - in welche richtung?"
                     while True:
                         draw(f, False)
-                        k = s.key()
+                        k = s.key(None, "w")
                         if k in MOVE:
                             break
                     msg[0] = ""
@@ -2700,7 +2834,7 @@ class Game:
                 elif k == "q":
                     msg[0] = "wirklich aufgeben (j/n)?"
                     draw(f)
-                    if s.keys("jn") == "j":
+                    if s.keys("jn", "j") == "j":
                         return "aufgabe"
                     msg[0] = ""
 
@@ -2725,6 +2859,7 @@ class Game:
                 win = 3 - side
                 break
         self.win = win
+        self.frage(self.sp)
         s.cls(0, 0, 15)                                   # 30500
         s.say(" sieger: %s!!! " % namen[win], rev=True)
         s.say("verluste der spieler:", 2)
@@ -2732,6 +2867,450 @@ class Game:
         s.say("%s: %d" % (namen[2], verluste[2]))
         s.pause(2)
         return win
+
+# --------------------------------------------------------------------------
+# Netzspiel
+#
+# Ein Rechner laeuft als Gastgeber (--server) und fuehrt das Spiel. Die
+# Mitspieler melden sich per SSH an; der SSH-Schluessel legt ueber ein
+# erzwungenes Kommando (--client NAME) fest, wer sie sind. Der Gastgeber
+# schickt jedem das Bild, Tasten nimmt er nur von dem Spieler an, der gerade
+# gefragt ist. Protokoll: eine JSON-Nachricht pro Zeile ueber einen
+# Unix-Socket.
+#   Gastgeber -> Spieler:  {"t":"f",...} Bild   {"t":"i","x":...} Infozeile
+#                          {"t":"s","n":9} Sound
+#   Spieler -> Gastgeber:  {"name":...} zur Anmeldung, dann {"t":"k","k":"w"}
+# --------------------------------------------------------------------------
+def log(text):
+    print(time.strftime("%H:%M:%S ") + text, flush=True)
+
+
+class Verbindung:
+    def __init__(self, sock, name):
+        import queue
+        import threading
+        self.sock, self.name = sock, name
+        self.keys = queue.Queue()
+        self.lock = threading.Lock()
+        self.offen = True
+        self.bild = -1                    # zuletzt gesendetes Bild
+        self.info = None
+
+    def send(self, msg):
+        data = (json.dumps(msg, separators=(",", ":")) + "\n").encode()
+        try:
+            with self.lock:
+                self.sock.sendall(data)
+        except OSError:
+            self.schliessen()
+
+    def schliessen(self):
+        import socket
+        self.offen = False
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)   # weckt auch den Lese-Thread
+        except OSError:
+            pass
+
+
+class NetBackend:
+    """Bildschirm-Backend des Gastgebers: verteilt das Bild an alle und
+    liest Tasten nur vom gefragten Spieler."""
+
+    def __init__(self, path, zeit=30, warte=120):
+        import socket
+        import threading
+        self.zeit, self.warte = zeit, warte
+        self.lock = threading.RLock()
+        self.conns = []
+        self.frame, self.frame_id = None, 0
+        self.neu()
+        probe = socket.socket(socket.AF_UNIX)
+        try:
+            probe.connect(path)
+            raise SystemExit("Unter %s laeuft schon ein Gastgeber." % path)
+        except OSError:
+            pass
+        finally:
+            probe.close()
+        if os.path.exists(path):
+            os.unlink(path)
+        srv = socket.socket(socket.AF_UNIX)
+        srv.bind(path)
+        os.chmod(path, 0o600)
+        srv.listen(8)
+        threading.Thread(target=self._accept, args=(srv,), daemon=True).start()
+
+    def neu(self):
+        self.spieler = []                 # Namen der Mitspieler in Zugfolge
+        self.raus = set()
+        self.asked = self.aktiv = None
+        self.auto, self.abw, self.sofort = set(), set(), set()
+        self.idle = self.fehlt = 0.0
+        self.timer = False
+        self.extra = ""
+
+    # ---- Verbindungen
+    def _accept(self, srv):
+        import threading
+        while True:
+            try:
+                sock, _ = srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._client, args=(sock,), daemon=True).start()
+
+    def _client(self, sock):
+        import socket
+        import struct
+        conn = None
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDTIMEO, struct.pack("ll", 5, 0))
+            f = sock.makefile("rb")
+            name = json.loads(f.readline(4096)).get("name")
+            if not (isinstance(name, str) and 1 <= len(name) <= 13 and name.isprintable()):
+                return
+            name = name.lower()
+            conn = Verbindung(sock, name)
+            with self.lock:
+                for c in self.conns:
+                    if c.name == name:    # gleicher Schluessel noch einmal: alte Sitzung endet
+                        c.schliessen()
+                self.conns = [c for c in self.conns if c.offen] + [conn]
+            log("verbunden: " + name)
+            while conn.offen:
+                line = f.readline(4096)
+                if not line:
+                    break
+                msg = json.loads(line)
+                k = msg.get("k")
+                if msg.get("t") == "k" and isinstance(k, str) and 1 <= len(k) <= 6:
+                    conn.keys.put(k)
+        except (OSError, ValueError, AttributeError):
+            pass
+        finally:
+            if conn:
+                conn.offen = False
+                log("getrennt: " + conn.name)
+            try:
+                sock.close()
+            except OSError:
+                pass
+
+    def offene(self):
+        with self.lock:
+            self.conns = [c for c in self.conns if c.offen]
+            return list(self.conns)
+
+    def conn(self, name):
+        for c in self.offene():
+            if c.name == name:
+                return c
+        return None
+
+    def namen(self):
+        return [c.name for c in self.offene()]
+
+    def warte_erster(self):
+        while True:
+            self.pump()
+            namen = self.namen()
+            if namen:
+                return namen[0]
+            time.sleep(0.2)
+
+    # ---- Wer ist gefragt
+    def zug(self, name, sofort=False):
+        """Neuer Zug: `name` ist am Zug. sofort: fehlt er, wird nicht gewartet."""
+        self.auto.clear()
+        self.abw.clear()
+        self.sofort = {name} if sofort else set()
+        self.aktiv = self.asked = name
+        self.idle = self.fehlt = 0.0
+        self.extra = ""
+
+    def frage(self, name):
+        if name == self.asked:
+            return
+        if self.asked and self.asked != self.aktiv:
+            self.auto.discard(self.asked)
+        self.asked = name
+        self.idle = self.fehlt = 0.0
+        self.extra = ""
+
+    def ist_auto(self):
+        return self.asked in self.auto
+
+    def abwesend(self, name):
+        return name in self.abw
+
+    # ---- Ausgabe
+    def info_zeile(self):
+        teile = []
+        for n in self.spieler or self.namen():
+            z = "x" if n in self.raus else "+" if self.conn(n) else "-"
+            teile.append((">" if n == self.asked else " ") + z + n[:8])
+        return " ".join(teile) + ("   " + self.extra if self.extra else "")
+
+    def pump(self):
+        info = self.info_zeile()
+        for c in self.offene():
+            if c.bild != self.frame_id and self.frame:
+                c.bild = self.frame_id
+                c.send(self.frame)
+            if c.info != info:
+                c.info = info
+                c.send({"t": "i", "x": info})
+
+    def render(self, s):
+        frame = {"t": "f", "b": s.border, "s": s.status_text,
+                 "c": "".join(c[0] for row in s.cells for c in row),
+                 "f": "".join("%x" % c[1] for row in s.cells for c in row),
+                 "g": "".join("%x" % c[2] for row in s.cells for c in row)}
+        if frame != self.frame:
+            self.frame = frame
+            self.frame_id += 1
+        self.pump()
+
+    def sound(self, n):
+        for c in self.offene():
+            c.send({"t": "s", "n": n})
+
+    def sleep(self, sec):
+        end = time.time() + sec
+        while time.time() < end:
+            self.pump()
+            time.sleep(min(0.05, max(0.0, end - time.time())))
+        for c in self.offene():           # wie curses.flushinp()
+            while not c.keys.empty():
+                c.keys.get_nowait()
+
+    # ---- Eingabe
+    def read(self, timeout=None, auto="\n"):
+        import queue
+        name = self.asked
+        t0 = last = time.time()
+        if name is None:                  # irgendein Mitspieler; nach 10 s geht es weiter
+            while True:
+                self.pump()
+                for c in self.offene():
+                    if not self.spieler or (c.name in self.spieler and c.name not in self.raus):
+                        try:
+                            return c.keys.get_nowait()
+                        except queue.Empty:
+                            pass
+                dt = time.time() - t0
+                if timeout is not None and dt >= timeout:
+                    return None
+                if timeout is None and dt >= 10:
+                    return auto
+                time.sleep(0.05)
+        if name in self.auto:
+            if timeout is None:
+                self.sleep(0.6)           # damit die anderen mitlesen koennen
+            return auto
+        while True:
+            now = time.time()
+            dt, last = min(now - last, 0.5), now
+            c = self.conn(name)
+            if c is None:                 # Spieler fehlt: Pause, dann setzt er aus
+                self.fehlt += dt
+                if self.timer and (name in self.sofort or self.fehlt >= self.warte):
+                    self.auto.add(name)
+                    self.abw.add(name)
+                    self.extra = ""
+                    return auto
+                self.extra = "warte auf %s" % name
+                if self.timer:
+                    self.extra += " %d" % max(0, self.warte - self.fehlt + 0.99)
+                self.pump()
+                time.sleep(0.1)
+            else:
+                self.fehlt = 0.0
+                try:
+                    k = c.keys.get(timeout=0.05)
+                    self.idle = 0.0
+                    self.extra = ""
+                    return k
+                except queue.Empty:
+                    pass
+                if self.timer:            # die Zeit laeuft nur, waehrend auf ihn gewartet wird
+                    self.idle += dt
+                    rest = self.zeit - self.idle
+                    if rest <= 0:
+                        self.auto.add(name)
+                        self.extra = ""
+                        return auto
+                    self.extra = "zeit %d" % (rest + 0.99)
+                self.pump()
+            if timeout is not None and now - t0 >= timeout:
+                return None
+
+
+class NetSound:
+    """Gastgeber: schickt die Soundnummer an alle Mitspieler."""
+
+    def __init__(self, be):
+        self.be = be
+        self.dur = {n: cyc / SID_CLOCK for n, (_, cyc) in snd_daten().items()}
+
+    def play(self, n):
+        self.be.sound(n)
+        return self.dur.get(n, 0)
+
+
+class Fernbild:
+    """Das vom Gastgeber empfangene Bild, wie ein Screen fuer CursesBackend."""
+
+    def __init__(self):
+        self.border = 9
+        self.cells = [[(" ", 0, 9)] * W for _ in range(H)]
+        self.status_text = ""
+        self.info_text = ""
+
+    def frame(self, m):
+        c, f, g = m["c"], m["f"], m["g"]
+        if not (len(c) == len(f) == len(g) == W * H):
+            return
+        self.border = int(m["b"]) & 15
+        self.status_text = str(m["s"])[:W]
+        self.cells = [[(c[y * W + x], int(f[y * W + x], 16), int(g[y * W + x], 16))
+                       for x in range(W)] for y in range(H)]
+
+
+def client(stdscr, lese, schreibe, args, sound):
+    """Mitspieler: Bild anzeigen, Tasten schicken."""
+    import threading
+    be = CursesBackend(stdscr, args.ascii, not args.schmal)
+    bild = Fernbild()
+    lage = {"neu": True, "ende": False}
+
+    def empfang():
+        try:
+            while True:
+                line = lese.readline()
+                if not line:
+                    break
+                m = json.loads(line)
+                if m.get("t") == "f":
+                    bild.frame(m)
+                elif m.get("t") == "i":
+                    bild.info_text = str(m.get("x", ""))[:80]
+                elif m.get("t") == "s" and sound:
+                    sound.play(int(m.get("n", -1)))
+                lage["neu"] = True
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        lage["ende"] = True
+
+    threading.Thread(target=empfang, daemon=True).start()
+    while not lage["ende"]:
+        k = be.read(0.05)
+        if k == "RESIZE":
+            lage["neu"] = True
+        elif k:
+            try:
+                schreibe((json.dumps({"t": "k", "k": k}) + "\n").encode())
+            except OSError:
+                break
+        if lage["neu"]:
+            lage["neu"] = False
+            be.render(bild)
+
+
+def socket_pfad(args):
+    return os.path.expanduser(args.socket)
+
+
+def client_main(args):
+    """Erzwungenes SSH-Kommando auf dem Gastgeber-Rechner."""
+    import curses
+    import socket
+    import threading
+    sock = socket.socket(socket.AF_UNIX)
+    try:
+        sock.connect(socket_pfad(args))
+    except OSError:
+        raise SystemExit("Der Gastgeber laeuft nicht (%s)." % socket_pfad(args))
+    sock.sendall((json.dumps({"name": args.client}) + "\n").encode())
+    if os.environ.get("SSH_ORIGINAL_COMMAND", "").strip() == "proto":
+        # der Mitspieler benutzt "mafia.py --connect": Daten nur durchreichen
+        def hin():
+            try:
+                while True:
+                    data = os.read(0, 4096)
+                    if not data:
+                        break
+                    sock.sendall(data)
+            except OSError:
+                pass
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        threading.Thread(target=hin, daemon=True).start()
+        try:
+            while True:
+                data = sock.recv(65536)
+                if not data:
+                    break
+                os.write(1, data)
+        except OSError:
+            pass
+        return
+    try:
+        curses.wrapper(client, sock.makefile("rb"), sock.sendall, args, None)
+    except (KeyboardInterrupt, Abbruch):
+        pass
+    print("Verbindung beendet.")
+
+
+def connect_main(args):
+    """Mitspieler mit lokalem Programm (und Ton): SSH als Leitung."""
+    import curses
+    import shlex
+    import subprocess
+    cmd = shlex.split(args.ssh) + ["-T"]
+    if args.schluessel:
+        cmd += ["-i", args.schluessel]
+    if args.port:
+        cmd += ["-p", str(args.port)]
+    proc = subprocess.Popen(cmd + [args.connect, "proto"], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, bufsize=0)
+    sound = None if args.kein_ton else Sound()
+
+    def schreibe(data):
+        proc.stdin.write(data)
+        proc.stdin.flush()
+
+    try:
+        curses.wrapper(client, proc.stdout, schreibe, args, sound)
+    except (KeyboardInterrupt, Abbruch):
+        pass
+    proc.terminate()
+    print("Verbindung beendet.")
+
+
+def server_main(args):
+    be = NetBackend(socket_pfad(args), args.zeit, args.wartezeit)
+    scr = Screen(be)
+    scr.sound = NetSound(be)
+    rng = random.Random(args.seed) if args.seed is not None else random.Random()
+    game = Game(scr, rng, args.save)
+    game.netz = be
+    log("Gastgeber laeuft, Socket %s" % socket_pfad(args))
+    try:
+        while True:
+            resume = game.netz_start()
+            log("Spiel %s: %s" % ("fortgesetzt" if resume else "gestartet", ", ".join(be.spieler)))
+            game.run(resume)
+            log("Spiel beendet")
+            try:
+                os.unlink(args.save)
+            except OSError:
+                pass
+    except (KeyboardInterrupt, Abbruch):
+        log("Gastgeber beendet")
 
 
 def spiel(scr, args):
@@ -2757,8 +3336,31 @@ def main():
                     help="eine Spalte pro Zeichen (40x25) statt der breiten "
                          "Darstellung im Querformat (80x25)")
     ap.add_argument("--kein-ton", action="store_true", help="Sound abschalten")
+    net = ap.add_argument_group("Netzspiel")
+    net.add_argument("--server", action="store_true",
+                     help="als Gastgeber laufen (ohne eigenes Bild)")
+    net.add_argument("--client", metavar="NAME",
+                     help="Mitspieler NAME; als erzwungenes Kommando in authorized_keys")
+    net.add_argument("--connect", metavar="ZIEL",
+                     help="per SSH mit dem Gastgeber verbinden, z.B. mafia@rechner")
+    net.add_argument("--schluessel", metavar="DATEI", help="privater SSH-Schluessel fuer --connect")
+    net.add_argument("--port", type=int, help="SSH-Port fuer --connect")
+    net.add_argument("--ssh", default="ssh", help=argparse.SUPPRESS)
+    net.add_argument("--socket", default="~/.mafia.sock", metavar="PFAD",
+                     help="Unix-Socket des Gastgebers (Standard: ~/.mafia.sock)")
+    net.add_argument("--zeit", type=int, default=30, metavar="SEK",
+                     help="Sekunden ohne Eingabe, nach denen der Zug endet (Standard: 30)")
+    net.add_argument("--wartezeit", type=int, default=120, metavar="SEK",
+                     help="Sekunden, die auf einen getrennten Spieler gewartet wird, "
+                          "bevor er aussetzt (Standard: 120)")
     args = ap.parse_args()
     locale.setlocale(locale.LC_ALL, "")
+    if args.server:
+        return server_main(args)
+    if args.client:
+        return client_main(args)
+    if args.connect:
+        return connect_main(args)
     import curses
     os.environ.setdefault("ESCDELAY", "25")
 

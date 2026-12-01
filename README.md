@@ -33,6 +33,62 @@ python3 mafia.py
 | `--kein-ton` | Switch the sound off |
 | `--ascii` | Use ASCII characters only, for terminals without Unicode |
 
+## Online multiplayer
+
+One Linux machine runs the game as host. Players log in over SSH, and each player's SSH key decides who they are. Everyone sees the same screen; the host accepts keys only from the player who is being asked. That is normally the player whose turn it is, but also the defender in a gang war, the victim of a prison brawl, and a freed prisoner naming their payment.
+
+### Setting up the host
+
+1. Create a dedicated account, for example `mafia`, and copy `mafia.py` into its home directory.
+2. Add one line per player to `~mafia/.ssh/authorized_keys`. The forced command names the player, and `restrict` denies a shell, port forwarding and everything else:
+
+   ```
+   restrict,pty,command="python3 /home/mafia/mafia.py --client tony" ssh-ed25519 AAAA... tony
+   restrict,pty,command="python3 /home/mafia/mafia.py --client al" ssh-ed25519 AAAA... al
+   ```
+
+   Player names may be up to 13 characters and must differ.
+3. Start the host as that user and keep it running, for example in `tmux` or as a systemd service:
+
+   ```bash
+   python3 mafia.py --server
+   ```
+
+The host has no screen of its own; it logs connections to standard output. It needs neither `curses` output nor pygame.
+
+| Host option | Effect |
+|---|---|
+| `--zeit SEC` | Idle seconds after which a turn ends (default 30) |
+| `--wartezeit SEC` | Seconds to wait for a disconnected player before they sit out (default 120) |
+| `--socket PATH` | Unix socket between host and players (default `~/.mafia.sock`); must match on both sides |
+| `--save FILE` | Save file; the host saves at every turn |
+
+### Joining
+
+Without installing anything (no sound, because SSH carries no audio):
+
+```bash
+ssh mafia@host
+```
+
+With `mafia.py` installed locally, which also gives you sound:
+
+```bash
+python3 mafia.py --connect mafia@host
+```
+
+`--schluessel FILE` selects the private key and `--port N` the SSH port; settings in `~/.ssh/config` work as usual. Each player's picture follows their own terminal size. Leave with `Ctrl` `C`.
+
+### How a network game runs
+
+- **Setup:** the first player to connect chooses the end year and score weight, decides whether the original's negative-number loopholes stay open, and starts the game with `Enter` once everyone is in the lobby (up to four players). Each player then enters their gang name and stops their own dice.
+- **Status line:** below the picture, `+name` is connected, `-name` is missing, `xname` has been removed, and `>` marks who is being asked. `ZEIT n` is that player's remaining idle time.
+- **Turn timer:** the clock runs only while the game waits for you and restarts with every key press. At zero, open questions are answered with no or 0, a running fight counts as given up, and your turn ends.
+- **Disconnects:** the game pauses and shows whom it is waiting for. After the waiting time the player sits out that turn; on later turns they are skipped at once. A player who logs in again with their key simply continues. After ten skipped turns in a row the player is removed from the game.
+- **Saving:** if the host is restarted, the first player to connect is asked whether to continue the saved game.
+
+The online mode has been tested with scripted clients over the local socket, not yet over a real SSH connection.
+
 ## Controls
 
 | Key | Where | Action |
@@ -93,6 +149,7 @@ Different from the original:
 - Doors are shown as letters instead of the original's custom icons, and the colours of the location screens were chosen for this remake.
 - Movement uses `WASD` or the arrow keys.
 - Save and load were added; the original had no save game.
+- Online multiplayer was added; the original is hot-seat only.
 
 ## Sound
 
