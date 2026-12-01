@@ -11,7 +11,7 @@ The game shows the C64's 40x25 character screen with its colour palette, border 
 - Python 3.8 or newer
 - A terminal with UTF-8 support: 80x25 characters or more for the landscape picture, at least 40x25 for the narrow one
 - The game itself needs only the standard library (`curses`)
-- For sound: [pygame](https://www.pygame.org/) (`pip install pygame`, or `apt install python3-pygame` on Debian and Ubuntu). Without pygame or without an audio device the game runs silently.
+- For sound: [pygame](https://www.pygame.org/) (`pip install pygame`, or `apt install python3-pygame` on Debian and Ubuntu). Without pygame or without an audio device the game runs silently. If `pip install pygame` fails because your Python version is too new for it, install `pygame-ce` instead; the game works with either.
 
 Terminal cells are about twice as tall as they are wide, so from 80 columns on every game character is drawn two columns wide. That gives the picture the C64's landscape shape. Below 80 columns, or with `--schmal`, one column per character is used.
 
@@ -48,9 +48,11 @@ The game is written for Linux. From Windows there are three ways to play; none o
 - **Run `mafia.py` in PowerShell.** Python for Windows has no `curses` module; the package `windows-curses` adds it:
 
   ```powershell
-  pip install windows-curses pygame
+  pip install windows-curses pygame-ce
   python mafia.py
   ```
+
+  `pygame-ce` is the community edition of pygame and is used the same way. Plain `pygame` has no ready-made package for recent Python versions on Windows (3.14, for example) and then fails to build.
 
   This should cover local play and `--connect` (with sound). Colours, some box characters and key handling may differ; try `--ascii` if the picture looks wrong. Hosting (`--server`) and the forced-command side (`--client`) do not work on Windows, because they use a Unix socket.
 
