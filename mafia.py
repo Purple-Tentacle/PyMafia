@@ -525,6 +525,10 @@ class Abbruch(Exception):
     """Spiel beenden."""
 
 
+class Zurueck(Exception):
+    """Netzspiel: zurueck ins Servermenue."""
+
+
 def glyph(code, ascii_only=False):
     """Zeichen und Invers-Flag fuer einen C64-Bildschirmcode."""
     inv = code >= 128
@@ -862,6 +866,7 @@ class Game:
         self.werte = None         # gemeinsame Kraft, Intelligenz, Brutalitaet
         self.startkap = None      # gemeinsames Startkapital
         self.netz = None          # NetBackend im Netzspiel
+        self.spiele_dir = "."     # Netzspiel: Verzeichnis der gespeicherten Spiele
 
     # ---- Hilfen -----------------------------------------------------------
     @property
@@ -1034,28 +1039,140 @@ class Game:
         s.say("kapital: %d $" % P.ka)
         s.pause()
 
-    def netz_start(self):
-        """Netzspiel: der erste verbundene Spieler richtet das Spiel ein."""
+    # ---- Netzspiel: Servermenue ---------------------------------------------
+    def spiele_liste(self):
+        """Gespeicherte Spiele: (name, pfad, daten) nach Namen sortiert."""
+        liste = []
+        try:
+            dateien = sorted(os.listdir(self.spiele_dir))
+        except OSError:
+            dateien = []
+        for d in dateien:
+            if not d.endswith(".sav"):
+                continue
+            pfad = os.path.join(self.spiele_dir, d)
+            try:
+                with open(pfad, encoding="utf-8") as f:
+                    daten = json.load(f)
+                daten["players"][1]["name"]
+            except (OSError, ValueError, KeyError, IndexError, TypeError):
+                continue
+            liste.append((d[:-4].replace("_", " "), pfad, daten))
+        return liste[:9]
+
+    def spiele_zeigen(self, titel):
+        s = self.s
+        liste = self.spiele_liste()
+        s.cls(6, 6, 15)
+        s.say(" %s " % titel, 0, rev=True)
+        if not liste:
+            s.say("es gibt keine gespeicherten spiele.", 2)
+        for i, (name, pfad, d) in enumerate(liste, 1):
+            m = d.get("month", 0)
+            s._nl()
+            s.write("%d %-16s" % (i, name), ink=7)
+            s.at(s.row, 26)
+            s.write("jahr %d-%d\n" % (1925 + m // 12, m % 12 + 1))
+            s.wrap("  " + ", ".join("%s %s" % (p["name"], fmt(p.get("gf", 0)))
+                                   for p in d["players"][1:]) + " p.")
+            s._nl()
+        return liste
+
+    def servermenue(self):
+        """Der erste verbundene Spieler waehlt, was gespielt wird.
+        Rueckgabe: True = geladenes Spiel fortsetzen, False = neues Spiel."""
         s, be = self.s, self.netz
-        self.__init__(s, self.rng, self.savefile)
-        self.netz = be
+        laufend = self.savefile if os.path.exists(self.savefile) else None
         be.neu()
-        s.cls(9, 9, 0)
+        s.cls(6, 6, 15)
         s.at(11, 8)
         s.write("warte auf spieler...")
         s.flush()
-        be.zug(be.warte_erster())
-        if os.path.exists(self.savefile):
-            s.cls(9, 9, 0)
-            s.say("es gibt einen gespeicherten spielstand. weiterspielen?")
-            if s.yesno("(j/n)") and self.laden():
-                self.netz = be
-                be.spieler = [P.name for P in self.players[1:]]
-                be.raus = {P.name for P in self.players[1:] if P.raus}
-                be.timer = True
+        be.chef = be.warte_erster()
+        be.zug(be.chef)
+        while True:
+            s.cls(6, 6, 15)
+            s.say(" servermenue ", rev=True)
+            s.say("%s, was soll geschehen:" % be.chef, 2)
+            s.say("1 spiele auflisten", 2)
+            s.say("2 neues spiel")
+            s.say("3 spiel fortsetzen")
+            s.say("4 spiel loeschen")
+            if laufend:
+                s.say("5 zurueck zum spiel")
+            k = s.keys("12345" if laufend else "1234")
+            if k == "1":
+                self.spiele_zeigen("gespeicherte spiele")
+                s.pause(2)
+            elif k == "2":
+                if self.neues_netzspiel():
+                    return False
+            elif k == "3":
+                liste = self.spiele_zeigen("welches spiel fortsetzen?")
+                if liste:
+                    s.say("nummer (0 = zurueck):", 2)
+                    n = int(s.keys("0123456789"[:len(liste) + 1]))
+                    if n and self.spiel_laden(liste[n - 1][1]):
+                        return True
+                else:
+                    s.pause(2)
+            elif k == "4":
+                liste = self.spiele_zeigen("welches spiel loeschen?")
+                if liste:
+                    s.say("nummer (0 = zurueck):", 2)
+                    n = int(s.keys("0123456789"[:len(liste) + 1]))
+                    if n:
+                        s.say("'%s' wirklich loeschen?" % liste[n - 1][0])
+                        if s.yesno("(j/n)"):
+                            try:
+                                os.unlink(liste[n - 1][1])
+                                log("Spiel geloescht: " + liste[n - 1][0])
+                            except OSError:
+                                pass
+                            if liste[n - 1][1] == laufend:
+                                laufend = None
+                else:
+                    s.pause(2)
+            elif self.spiel_laden(laufend):
                 return True
-            self.__init__(s, self.rng, self.savefile)
-            self.netz = be
+
+    def spiel_laden(self, pfad):
+        be, chef = self.netz, self.netz.chef
+        self.savefile = pfad
+        if not self.laden():
+            self.s.say("der spielstand ist nicht lesbar!")
+            self.s.pause()
+            return False
+        self.netz = be
+        self.savefile = pfad
+        be.spieler = [P.name for P in self.players[1:]]
+        be.raus = {P.name for P in self.players[1:] if P.raus}
+        be.chef = chef
+        be.timer = True
+        return True
+
+    def neues_netzspiel(self):
+        s, be = self.s, self.netz
+        liste = self.spiele_liste()
+        if len(liste) >= 9:
+            s.cls(6, 6, 15)
+            s.say("es gibt schon 9 spiele. loesche erst eines!")
+            s.pause()
+            return False
+        while True:
+            s.cls(6, 6, 15)
+            s.say("name des neuen spiels (leer = zurueck):")
+            name = re.sub(r"[^a-z0-9 _-]", "", s.input(16).lower()).strip()
+            if not name:
+                return False
+            pfad = os.path.join(self.spiele_dir, name.replace(" ", "_") + ".sav")
+            if not os.path.exists(pfad):
+                break
+            s.say("den namen gibt es schon!")
+            s.pause()
+        verz, chef = self.spiele_dir, be.chef
+        self.__init__(s, self.rng, pfad)
+        self.netz, self.spiele_dir = be, verz
         self.regeln()
         s.cls(9, 9, 0)
         s.say("negative zahlen bei alkohol und schmiergeld zulassen wie im "
@@ -1067,7 +1184,7 @@ class Game:
             s.say(" mitspieler ", rev=True)
             for n in namen:
                 s.say(n)
-            s.say("%s: enter startet das spiel." % be.asked, 2)
+            s.say("%s: enter startet das spiel." % chef, 2)
             if s.key(0.5) == "\n" and namen:
                 break
         self.sz = len(namen)
@@ -1076,7 +1193,9 @@ class Game:
         for i, n in enumerate(namen, 1):
             be.zug(n)
             self.spieler_anlegen(i, n)
-        return False
+        be.chef = chef
+        self.speichern()
+        return True
 
     def name_in(self, prompt):
         s = self.s
@@ -1107,7 +1226,7 @@ class Game:
 
     # ---- Speichern / Laden --------------------------------------------------
     def speichern(self):
-        d = {k: v for k, v in self.__dict__.items() if k not in ("s", "rng", "players", "savefile", "netz")}
+        d = {k: v for k, v in self.__dict__.items() if k not in ("s", "rng", "players", "savefile", "netz", "spiele_dir")}
         d["players"] = [None] + [dict(p.__dict__, gang=[g.__dict__ for g in p.gang])
                                  for p in self.players[1:]]
         tmp = self.savefile + ".tmp"
@@ -1138,6 +1257,8 @@ class Game:
 
     # ---- Hauptschleife ------------------------------------------------------
     def run(self, resume=False):
+        if self.sp == 0:                  # gespeichert, bevor der erste Zug begann
+            resume = False
         while True:
             if resume:
                 resume = False
@@ -1228,10 +1349,16 @@ class Game:
             s.say("2 - durch die stadt gehen")
             s.say("3 - bandenkrieg")
             s.say("4 - naechster spieler")
+            chef = self.netz and P.name == self.netz.chef_im_spiel()
             if not self.netz:
                 s.say("5 - spiel speichern", 2, ink=2)
                 s.say("6 - spiel beenden", ink=2)
-            k = s.keys("1234" if self.netz else "123456", "4")
+            elif chef:
+                s.say("5 - servermenue", 2, ink=2)
+            k = s.keys("12345" if chef else "1234" if self.netz else "123456", "4")
+            if k == "5" and chef:                         # Spiel sichern und verlassen
+                self.speichern()
+                raise Zurueck()
             if k == "4":
                 return
             if k == "5":
@@ -2970,6 +3097,7 @@ class NetBackend:
         self.lock = threading.RLock()
         self.conns = []
         self.frame, self.frame_id = None, 0
+        self.chef = None                  # wer das Servermenue bedient
         self.neu()
         probe = socket.socket(socket.AF_UNIX)
         try:
@@ -3084,6 +3212,15 @@ class NetBackend:
         self.idle = self.fehlt = 0.0
         self.extra = ""
 
+    def chef_im_spiel(self):
+        """Der Spieler, der im laufenden Spiel das Servermenue oeffnen darf."""
+        if self.chef in self.spieler and self.chef not in self.raus:
+            return self.chef
+        for n in self.spieler:
+            if n not in self.raus:
+                return n
+        return None
+
     def ist_auto(self):
         return self.asked in self.auto
 
@@ -3185,6 +3322,8 @@ class NetBackend:
             if c is None and self.pause():
                 last = time.time()
                 continue
+            if c is None and not self.timer:
+                raise Zurueck()           # im Menue / bei der Einrichtung: der naechste uebernimmt
             if c is None:                 # Spieler fehlt: warten, dann setzt er aus
                 self.fehlt += dt
                 if self.timer and (name in self.sofort or self.fehlt >= self.warte):
@@ -3376,23 +3515,34 @@ def connect_main(args):
 
 
 def server_main(args):
+    verz = os.path.abspath(os.path.expanduser(args.spiele))
+    os.makedirs(verz, exist_ok=True)
+    if os.path.isfile(args.save):             # Spielstand aus der Zeit vor dem Servermenue
+        ziel = os.path.join(verz, "altes_spiel.sav")
+        if not os.path.exists(ziel):
+            os.replace(args.save, ziel)
     be = NetBackend(socket_pfad(args), args.zeit, args.wartezeit)
     scr = Screen(be)
     scr.sound = NetSound(be)
     rng = random.Random(args.seed) if args.seed is not None else random.Random()
-    game = Game(scr, rng, args.save)
-    game.netz = be
-    log("Gastgeber laeuft, Socket %s" % socket_pfad(args))
+    game = Game(scr, rng, os.path.join(verz, ".keins"))
+    game.netz, game.spiele_dir = be, verz
+    log("Gastgeber laeuft, Socket %s, Spiele in %s" % (socket_pfad(args), verz))
     try:
         while True:
-            resume = game.netz_start()
-            log("Spiel %s: %s" % ("fortgesetzt" if resume else "gestartet", ", ".join(be.spieler)))
-            game.run(resume)
-            log("Spiel beendet")
             try:
-                os.unlink(args.save)
-            except OSError:
-                pass
+                resume = game.servermenue()
+                log("Spiel '%s' %s: %s" % (os.path.basename(game.savefile)[:-4],
+                                           "fortgesetzt" if resume else "gestartet",
+                                           ", ".join(be.spieler)))
+                game.run(resume)
+                log("Spiel beendet")
+                try:
+                    os.unlink(game.savefile)
+                except OSError:
+                    pass
+            except Zurueck:
+                log("Servermenue")
     except (KeyboardInterrupt, Abbruch):
         log("Gastgeber beendet")
 
@@ -3462,6 +3612,9 @@ def main():
     net.add_argument("--ssh", default="ssh", help=argparse.SUPPRESS)
     net.add_argument("--socket", default="~/.mafia.sock", metavar="PFAD",
                      help="Unix-Socket des Gastgebers (Standard: ~/.mafia.sock)")
+    net.add_argument("--spiele", default="spiele", metavar="VERZ",
+                     help="Verzeichnis des Gastgebers fuer die gespeicherten Spiele "
+                          "(Standard: spiele)")
     net.add_argument("--zeit", type=int, default=30, metavar="SEK",
                      help="Sekunden ohne Eingabe, nach denen der Zug endet (Standard: 30)")
     net.add_argument("--wartezeit", type=int, default=120, metavar="SEK",

@@ -87,7 +87,7 @@ The host has no screen of its own; it logs connections to standard output. It ne
 | `--zeit SEC` | Idle seconds after which a turn ends (default 30) |
 | `--wartezeit SEC` | Seconds to wait for a disconnected player before they sit out (default 120) |
 | `--socket PATH` | Unix socket between host and players (default `~/.mafia.sock`); must match on both sides |
-| `--save FILE` | Save file; the host saves at every turn |
+| `--spiele DIR` | Directory for the stored games (default `spiele` in the directory the host was started from) |
 
 ### Joining
 
@@ -107,12 +107,15 @@ python3 mafia.py --connect mafia@host
 
 ### How a network game runs
 
-- **Setup:** the first player to connect chooses the end year, the score weight and how the starting values are set, decides whether the original's negative-number loopholes stay open, and starts the game with `Enter` once everyone is in the lobby (up to four players). Each player then enters their gang name and stops their own dice.
+- **Server menu:** the first player to connect gets a menu with four entries: list the stored games, create a new game, continue a stored game, delete a game. The host keeps up to nine games, each under a name typed in when it is created, and runs one of them at a time.
+- **New game:** that player types the game's name, chooses the end year, the score weight and how the starting values are set, decides whether the original's negative-number loopholes stay open, and starts the game with `Enter` once everyone is in the lobby (up to four players). Each player then enters their gang name and stops their own dice.
+- **Back to the menu:** during a game, the player who opened it sees `5 - Servermenue` in their turn menu. Choosing it saves the game and returns everyone to the server menu, where `5` goes straight back. If that player is not part of the game, the game's first player gets the entry instead.
+- **Handover:** if the player at the server menu disconnects, the next connected player takes over.
 - **Status line:** below the picture, `+name` is connected, `-name` is missing, `xname` has been removed, and `>` marks who is being asked. `ZEIT n` is that player's remaining idle time. Names are written out when the line fits and shortened only as far as needed.
 - **Turn timer:** the clock runs only while the game waits for you and restarts with every key press. At zero, open questions are answered with no or 0, a running fight counts as given up, and your turn ends.
 - **Disconnects:** the game pauses and shows whom it is waiting for. After the waiting time the player sits out that turn; on later turns they are skipped at once. A player who logs in again with their key simply continues. After ten skipped turns in a row the player is removed from the game.
 - **Nobody connected:** the game stands still. No waiting time runs, nobody sits out and no month passes until a player logs in again.
-- **Saving:** if the host is restarted, the first player to connect is asked whether to continue the saved game.
+- **Saving:** the host saves the running game at every turn. After a restart it is in the list and can be continued from the server menu. A finished game is removed from the list. A save file from before the server menu existed (`mafia.sav`) is taken over once as `altes spiel`.
 
 The online mode has been tested with scripted clients over the local socket, not yet over a real SSH connection.
 
