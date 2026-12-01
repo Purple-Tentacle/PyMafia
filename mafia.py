@@ -2221,9 +2221,10 @@ class Game:
             s.say("2 neues spiel")
             s.say("3 spiel fortsetzen")
             s.say("4 spiel loeschen")
+            s.say("5 spiel kopieren")
             if laufend:
-                s.say("5 zurueck zum spiel")
-            k = s.keys("12345" if laufend else "1234")
+                s.say("6 zurueck zum spiel")
+            k = s.keys("123456" if laufend else "12345")
             if k == "1":
                 self.spiele_zeigen("gespeicherte spiele")
                 s.pause(2)
@@ -2256,8 +2257,46 @@ class Game:
                                 laufend = None
                 else:
                     s.pause(2)
+            elif k == "5":
+                liste = self.spiele_zeigen("welches spiel kopieren?")
+                if not liste:
+                    s.pause(2)
+                elif len(liste) >= 9:
+                    s.say("es gibt schon 9 spiele. loesche erst eines!", 2)
+                    s.pause()
+                else:
+                    s.say("nummer (0 = zurueck):", 2)
+                    n = int(s.keys("0123456789"[:len(liste) + 1]))
+                    if n:
+                        pfad = self.spielname("name der kopie (leer = zurueck):")
+                        if pfad:
+                            try:
+                                with open(liste[n - 1][1], "rb") as f:
+                                    daten = f.read()
+                                with open(pfad, "wb") as f:
+                                    f.write(daten)
+                                log("Spiel kopiert: %s -> %s" % (liste[n - 1][0],
+                                                                 os.path.basename(pfad)[:-4]))
+                            except OSError as e:
+                                s.say("kopieren fehlgeschlagen: %s" % e.strerror)
+                                s.pause()
             elif self.spiel_laden(laufend):
                 return True
+
+    def spielname(self, frage):
+        """Namen fuer ein neues Spiel erfragen; Rueckgabe: Dateipfad oder None."""
+        s = self.s
+        while True:
+            s.cls(6, 6, 15)
+            s.say(frage)
+            name = re.sub(r"[^a-z0-9 _-]", "", s.input(16).lower()).strip()
+            if not name:
+                return None
+            pfad = os.path.join(self.spiele_dir, name.replace(" ", "_") + ".sav")
+            if not os.path.exists(pfad):
+                return pfad
+            s.say("den namen gibt es schon!")
+            s.pause()
 
     def spiel_laden(self, pfad):
         be, chef = self.netz, self.netz.chef
@@ -2282,17 +2321,9 @@ class Game:
             s.say("es gibt schon 9 spiele. loesche erst eines!")
             s.pause()
             return False
-        while True:
-            s.cls(6, 6, 15)
-            s.say("name des neuen spiels (leer = zurueck):")
-            name = re.sub(r"[^a-z0-9 _-]", "", s.input(16).lower()).strip()
-            if not name:
-                return False
-            pfad = os.path.join(self.spiele_dir, name.replace(" ", "_") + ".sav")
-            if not os.path.exists(pfad):
-                break
-            s.say("den namen gibt es schon!")
-            s.pause()
+        pfad = self.spielname("name des neuen spiels (leer = zurueck):")
+        if not pfad:
+            return False
         verz, chef = self.spiele_dir, be.chef
         self.__init__(s, self.rng, pfad)
         self.netz, self.spiele_dir = be, verz

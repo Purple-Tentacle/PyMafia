@@ -109,9 +109,9 @@ python3 mafia.py --connect mafia@host
 
 ### How a network game runs
 
-- **Server menu:** the first player to connect gets a menu with four entries: list the stored games, create a new game, continue a stored game, delete a game. The host keeps up to nine games, each under a name typed in when it is created, and runs one of them at a time.
+- **Server menu:** the first player to connect gets a menu with five entries: list the stored games, create a new game, continue a stored game, delete a game, copy a game under a new name. The host keeps up to nine games, each under a name typed in when it is created, and runs one of them at a time.
 - **New game:** that player types the game's name, chooses the end year, the score weight and how the starting values are set, decides whether the original's negative-number loopholes stay open, and starts the game with `Enter` once everyone is in the lobby (up to four players). Each player then enters their gang name and stops their own dice.
-- **Back to the menu:** during a game, the player who opened it sees `5 - Servermenue` in their turn menu. Choosing it saves the game and returns everyone to the server menu, where `5` goes straight back. If that player is not part of the game, the game's first player gets the entry instead.
+- **Back to the menu:** during a game, the player who opened it sees `5 - Servermenue` in their turn menu. Choosing it saves the game and returns everyone to the server menu, where `6` goes straight back. If that player is not part of the game, the game's first player gets the entry instead.
 - **Handover:** if the player at the server menu disconnects, the next connected player takes over.
 - **Status line:** below the picture, `+name` is connected, `-name` is missing, `xname` has been removed, and `>` marks who is being asked. `ZEIT n` is that player's remaining idle time. Names are written out when the line fits and shortened only as far as needed.
 - **Turn timer:** the clock runs only while the game waits for you and restarts with every key press. At zero, open questions are answered with no or 0, a running fight counts as given up, and your turn ends.
