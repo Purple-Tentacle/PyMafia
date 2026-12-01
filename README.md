@@ -31,6 +31,7 @@ python3 mafia.py
 | `--seed N` | Fixed seed for the random number generator |
 | `--schmal` | One column per character (40x25) instead of the landscape picture |
 | `--kein-ton` | Switch the sound off |
+| `--tontest` | Check the sound: reports why there is none, or plays a few effects |
 | `--ascii` | Use ASCII characters only, for terminals without Unicode |
 
 ## Windows and PowerShell

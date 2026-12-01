@@ -466,6 +466,7 @@ class Sound:
 
     def __init__(self):
         self.ok = False
+        self.fehler = ""
         self.snd = {}
         self.dur = {}
         try:
@@ -474,7 +475,8 @@ class Sound:
             mixer.init(22050, -16, 1, 512)
             self.mixer = mixer
             self.channel = mixer.Channel(0)
-        except Exception:                # kein pygame, kein Audiogeraet, ...
+        except Exception as e:           # kein pygame, kein Audiogeraet, ...
+            self.fehler = "%s: %s" % (type(e).__name__, e)
             return
         self.ok = True
         self.logs = snd_daten()
@@ -488,8 +490,8 @@ class Sound:
                 pcm = sid_render(ev, cycles)
                 self.snd[n] = self.mixer.Sound(buffer=pcm.tobytes())
                 self.dur[n] = cycles / SID_CLOCK
-            except Exception:
-                pass
+            except Exception as e:
+                self.fehler = "%s: %s" % (type(e).__name__, e)
 
     def play(self, n):
         """Effekt starten; Rueckgabe: Dauer der Originalroutine in Sekunden (0 = stumm)."""
@@ -3352,6 +3354,29 @@ def server_main(args):
         log("Gastgeber beendet")
 
 
+def tontest():
+    """--tontest: sagt, ob und warum (nicht) Ton kommt, und spielt die Effekte."""
+    print("Python", sys.version.split()[0], "-", sys.executable)
+    snd = Sound()
+    if not snd.ok:
+        print("Kein Ton:", snd.fehler)
+        if "No module named" in snd.fehler:
+            print("pygame fehlt in diesem Python. Installieren mit:")
+            print("  %s -m pip install pygame-ce" % sys.executable)
+        return
+    print("Audio bereit:", snd.mixer.get_init())
+    for n, name in ((9, "Zugbeginn"), (2, "Revolver"), (7, "Tresor-Klick"), (8, "Tresor-Klack")):
+        t = time.time()
+        while n not in snd.snd and time.time() - t < 10 and not snd.fehler:
+            time.sleep(0.05)
+        if n not in snd.snd:
+            print("Effekt %d konnte nicht erzeugt werden: %s" % (n, snd.fehler))
+            return
+        print("spiele Effekt %d (%s)" % (n, name))
+        time.sleep(snd.play(n) + 0.6)
+    print("Fertig. War nichts zu hoeren, liegt es an Lautstaerke oder Ausgabegeraet.")
+
+
 def spiel(scr, args):
     rng = random.Random(args.seed) if args.seed is not None else random.Random()
     game = Game(scr, rng, args.save)
@@ -3375,6 +3400,8 @@ def main():
                     help="eine Spalte pro Zeichen (40x25) statt der breiten "
                          "Darstellung im Querformat (80x25)")
     ap.add_argument("--kein-ton", action="store_true", help="Sound abschalten")
+    ap.add_argument("--tontest", action="store_true",
+                    help="Ton pruefen: zeigt Fehler an und spielt einige Effekte")
     net = ap.add_argument_group("Netzspiel")
     net.add_argument("--server", action="store_true",
                      help="als Gastgeber laufen (ohne eigenes Bild)")
@@ -3394,6 +3421,8 @@ def main():
                           "bevor er aussetzt (Standard: 120)")
     args = ap.parse_args()
     locale.setlocale(locale.LC_ALL, "")
+    if args.tontest:
+        return tontest()
     if args.server:
         return server_main(args)
     if args.client:
