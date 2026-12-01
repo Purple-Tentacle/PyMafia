@@ -30,6 +30,7 @@ python3 mafia.py
 | `--save FILE` | Save game file (default: `mafia.sav` in the current directory) |
 | `--seed N` | Fixed seed for the random number generator |
 | `--schmal` | One column per character (40x25) instead of the landscape picture |
+| `--grafik MODE` | How pictures are drawn: `auto` (default), `sixel`, `kitty` or `block` |
 | `--kein-ton` | Switch the sound off |
 | `--tontest` | Check the sound: reports why there is none, or plays a few effects |
 | `--ascii` | Use ASCII characters only, for terminals without Unicode |
@@ -125,6 +126,7 @@ The online mode has been tested with scripted clients over the local socket, not
 |---|---|---|
 | `N` / `L` / `Q` | Title screen | New game / load game / quit |
 | `1`–`6` | Turn menu | Overview, walk the city, gang war, next player, save, quit |
+| `G` | Turn menu | Switch the picture mode |
 | `W` `A` `S` `D` or arrow keys | City map | Walk; step onto a door to enter |
 | `M` | City map | Back to the turn menu |
 | `L` | City map | Legend of the map symbols |
@@ -178,18 +180,39 @@ Taken from the original's BASIC program and data files:
 - rules, formulas, probabilities, prices, ranks, weapons, vehicles and the 30 recruitable gangsters
 - the city map with its 41 doors
 - the 8 combat arenas and the computer opponent's behaviour
-- the sound effects (see below)
+- the pictures and the sound effects (see below)
 - the original's quirks, which are kept on purpose (for example, intelligence is set to "value OR 30" at setup, and some prompts accept negative numbers)
 
 Different from the original:
 
 - The German screen texts are newly written. Names of ranks, weapons, vehicles and gangsters are unchanged.
-- No pictures. The safe-cracking clicks are also shown as text, so the safe can be cracked without sound.
+- The safe-cracking clicks are also shown as text, so the safe can be cracked without sound.
 - Doors are shown as letters instead of the original's custom icons, and the colours of the location screens were chosen for this remake.
 - Movement uses `WASD` or the arrow keys.
 - Save and load were added; the original had no save game.
 - Online multiplayer was added; the original is hot-seat only.
 - Equal starting values for all players are optional; the original always rolls per player.
+
+## Pictures
+
+The game contains the original's 15 pictures: one for each kind of location (the railway station has none), the cash transport, the mail train, the victory screen and the title. As in the original, a picture fills the screen until a key is pressed.
+
+How they are drawn depends on the terminal:
+
+- **True pixels** (160x200, as on the C64) in terminals that support Sixel graphics or the Kitty graphics protocol. The game asks the terminal at start-up.
+- **Quarter-block characters** everywhere else: 160x50 points in the landscape picture and 80x50 in the narrow one, with two colours per character. Fine detail and shading are lost.
+
+`--grafik block`, `--grafik sixel` or `--grafik kitty` force one method; the default is `auto`. The pixel methods have been checked by decoding what the game sends, not yet in real terminals, so use `--grafik block` if the picture looks wrong.
+
+The line `BILDER: ... [G]` in the turn menu switches between the original's three modes with the `G` key (`F1` in the original):
+
+- `ALLE REIN!`: a picture on every visit
+- `NUR NEUE...`: only on the first visit to each kind of location (the default)
+- `PER ABFRAGE`: the game asks each time
+
+In network games every player's own terminal decides how the pictures are drawn.
+
+The original's character-graphic screens (the wanted poster and the safe) are not reproduced; the remake draws its own.
 
 ## Sound
 
@@ -211,6 +234,6 @@ The remake has been tested with scripted random input, not against the original 
 
 ## Credits
 
-*Mafia* was created and published by Igelsoft in 1986. This is an unofficial fan remake and is not affiliated with the original authors. The embedded map, arena and gangster data originate from the original game and remain the property of their respective owners.
+*Mafia* was created and published by Igelsoft in 1986. This is an unofficial fan remake and is not affiliated with the original authors. The embedded pictures, sound data, map, arena and gangster data originate from the original game and remain the property of their respective owners.
 
 The original's decompiled BASIC listing and extracted data were taken from the research material in [jdamboeck/mafia-engine](https://github.com/jdamboeck/mafia-engine).
