@@ -10,7 +10,8 @@ The game shows the C64's 40x25 character screen with its colour palette, border 
 
 - Python 3.8 or newer
 - A terminal with UTF-8 support: 80x25 characters or more for the landscape picture, at least 40x25 for the narrow one
-- No third-party packages; only the standard library (`curses`) is used
+- The game itself needs only the standard library (`curses`)
+- For sound: [pygame](https://www.pygame.org/) (`pip install pygame`, or `apt install python3-pygame` on Debian and Ubuntu). Without pygame or without an audio device the game runs silently.
 
 Terminal cells are about twice as tall as they are wide, so from 80 columns on every game character is drawn two columns wide. That gives the picture the C64's landscape shape. Below 80 columns, or with `--schmal`, one column per character is used.
 
@@ -29,6 +30,7 @@ python3 mafia.py
 | `--save FILE` | Save game file (default: `mafia.sav` in the current directory) |
 | `--seed N` | Fixed seed for the random number generator |
 | `--schmal` | One column per character (40x25) instead of the landscape picture |
+| `--kein-ton` | Switch the sound off |
 | `--ascii` | Use ASCII characters only, for terminals without Unicode |
 
 ## Controls
@@ -81,15 +83,26 @@ Taken from the original's BASIC program and data files:
 - rules, formulas, probabilities, prices, ranks, weapons, vehicles and the 30 recruitable gangsters
 - the city map with its 41 doors
 - the 8 combat arenas and the computer opponent's behaviour
+- the sound effects (see below)
 - the original's quirks, which are kept on purpose (for example, intelligence is set to "value OR 30" at setup, and some prompts accept negative numbers)
 
 Different from the original:
 
 - The German screen texts are newly written. Names of ranks, weapons, vehicles and gangsters are unchanged.
-- No pictures and no sound. The safe-cracking clicks are shown as text.
+- No pictures. The safe-cracking clicks are also shown as text, so the safe can be cracked without sound.
 - Doors are shown as letters instead of the original's custom icons, and the colours of the location screens were chosen for this remake.
 - Movement uses `WASD` or the arrow keys.
 - Save and load were added; the original had no save game.
+
+## Sound
+
+The original plays its effects with small machine-code routines that write directly to the C64's SID sound chip. The game contains the register writes of those routines with their exact timing, and a small SID model (triangle, sawtooth and noise waveforms, envelopes, master volume) turns them into samples at start-up. The effects are played at the same points as in the original:
+
+- the jingle at the start of each player's turn
+- one effect per weapon when a shot reaches its target
+- the two different clicks of the safe's code wheels, and the alarm when the safe-cracking fails
+
+The SID model is a simplification of the real chip, so the effects are close to the original rather than identical. The original's eleventh effect is not included because the game never plays it.
 
 The remake has been tested with scripted random input, not against the original in play, so differences in balance are possible.
 

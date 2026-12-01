@@ -9,7 +9,8 @@ Chef der Unterwelt hoch.
 Die Spielregeln, Formeln, Wahrscheinlichkeiten, Preise, der Stadtplan und die
 Kampfschauplaetze folgen dem BASIC-Listing des Originals (die Zeilennummern
 in den Kommentaren verweisen darauf). Die Bildschirmtexte sind neu
-geschrieben. Grafiken und Sound des Originals gibt es nicht.
+geschrieben. Die Soundeffekte sind die des Originals (nachgebildeter
+SID-Chip, Ausgabe ueber pygame); Bilder gibt es nicht.
 
 Start:   python3 mafia.py
 
@@ -18,7 +19,9 @@ Zeichen), darunter schmal mit 40x25. Die Groesse des Bildes bestimmt die
 Schriftgroesse des Terminals.
 Hilfe:   python3 mafia.py --help
 
-Nur Python-Standardbibliothek (curses), Python 3.8 oder neuer.
+Python 3.8 oder neuer, nur Standardbibliothek (curses). Fuer den Ton wird
+zusaetzlich pygame gebraucht (pip install pygame); ohne pygame laeuft das
+Spiel stumm.
 """
 import argparse
 import base64
@@ -219,6 +222,287 @@ C256 = [16, 231, 88, 80, 97, 71, 19, 228, 130, 58, 174, 239, 244, 157, 105, 249]
 C8 = [(0, 0), (7, 1), (1, 0), (6, 0), (5, 0), (2, 0), (4, 0), (3, 1),
       (3, 0), (3, 0), (1, 1), (0, 1), (7, 0), (2, 1), (4, 1), (7, 0)]
 
+# --------------------------------------------------------------------------
+# Sound: die Effekte des Originals
+#
+# Das Original spielt seine elf Effekte mit kleinen Maschinenroutinen
+# (Datei MF-SOUNDS), die direkt in die Register des SID-Soundchips schreiben.
+# SND_BLOB enthaelt fuer jeden im Spiel benutzten Effekt genau diese
+# Registerzugriffe mit ihrem Zeitpunkt (in Prozessortakten). Ein kleiner
+# SID-Nachbau (Dreieck, Saegezahn, Rauschen, Huellkurven, Lautstaerke)
+# macht daraus beim Start Samples, die pygame abspielt.
+#   9 Zugbeginn   7/8 Tresor-Klicks   6 Alarm   0-4, 10 Waffen
+# --------------------------------------------------------------------------
+SND_BLOB = """
+c-rmVO>!ewl11UYXv_iK&-<;d$Z92Rz4rz|W)k;Qwe_HLPy?Dw$pDFP1cUK-07&}uUw^&-^^d=6_
+IW>VfA`ybdw*Mxzk0ks|9pI6y^Xi(`&Rq$wPL;Pw|cAlHplb!$=i?p@^<U?&~42dnm09XYTnemsd
+-cLmgX(ZTbj2tZ)x7vysdd#^S0(~%{!WRH1BBM(Y&L1SM#psUCq0icXM99zw37E_R#I6+nQIJSDI
+IvSDIIv*P7Rw*P7Rw*P4gsp?PSY)<<i7wAM#!eYDm`YkjoVM{9kw)<?grkMp?wdGE(b`uu9#8gXm
+ItrNE@$5hU#--A{?mrQ;&N41V9M|B=k=cvw6<S23!If@)bjv6^?=tSkHk)uYAnmKCbsF|Z?j+!}Y
+<*1dTmVSOYYUQY%qjrwkIcn#qouf{UIyvg(sH4j&N8KECbJWdIH%DDxqPj-kb&<Xg-PUFLu6e%Ze
+bJZZ`Lfq_U+p!ddAjsV*M8~ZFJ1km%fEE}mli;21(cRR4KH%d(<&$}gVH)EErilaC@qE3S|}}s(r
+PFzhthf|Er`;JC@qQ7nkX%b(yAyei_*F%EsQ$;HK}=88>PijS{<e3QP;nB^@~^QqqRO->!Y<kTI-
+{=K3eOewLaQi_?Iwfp3~qqXnnNSM{9kw)<<i7wAM#!ee`g-G*9cJwLV(wqqRQzWqrJaydvZkA+HE
+|MaU~dUK#SrkXMGhGUSyZuMBx*$SXr$8S=`ISBAVY<dq?>40&b9D??rx^2(4`hP*Q5l_9STd1c5e
+LtYv3%8*xvyfWmKA+HR1WymW-UK#SrkXMGhGUSyZuMBx*$SXr$8S=`ISBAVY<fV|8LS71aDdeS)m
+qK0&c`4+jke5PU3VA8yrI43GUJ7|B<fV|8LS71aDdeS)mqK0&c`4+jke5PU3VA8yrI43GUJ7|B<f
+V|8LS71aDdeS)mqK0&c`4+jke5PU3VA8yrI43GUJ7|B<fV|8LS71aDdeS)mqK0&c`4+jke5PU3VA
+8yrI43GUJ7|B<fV|8LS71aDdeS)mqK0&c`4+jke5PU3VA8yrI43GUJ>$+kavW<Bjg<+?+kfo$U8&
+c8S>7McZR$(<eee!40&hBJ44<X^3ITVhP*T6ogwcGd1uHwL*5zk&X9M8yffsTA@2-%XUIE4-Wl@F
+kavc>Gvu8i?+kfo$U8&c8S>7McZR$(<eee!40&hBJ44<X^3IUALf#5_E99+^w?f_uc`M|tkhenK3
+VAE!t&q1u-U@ju<gJjmLf#5_E99+^w?f_uc`M|tkhenK3VAE!t&q1u-U@ju<gJjmLf#5_E99+^w?
+f_uc`M|tkhenK3VAE!t&q1u-U@ju<gJjmLf#5_E99+^w?f_uc`M|tkhenK3VAE!t&q1u-U@ju<gJ
+jmLf#5_E99+^w?f_uc`M|tkhenK3VAE!t&q1u-U@j~$cc~>Atypkgq#dH8FDh@WXQ>olOZQVPKKN
+eIT>;?<YdUnkdq-NLr#XA3^^HcGUQ~)$&iyFCqqt#oD4Y`ax&y($jOkCAtyslhMWvJ8FDh@WXQ>o
+lOZQVPKKNeIT>;?<YdUnkfV^JkfV^JkfV^JkfV^JkfV^JkfV^JkfV^JkfV^JkfV^JkfV^JkfV^Jk
+fV^JkfV^JkfV^JkfV^JkfV^JkfV^JkfV^JkfV^JkfV^JkfV^JkfV^JkfV^JkfV^JkfV^JkfV^Jkf
+V^JkfV^JkfV^JkfV^JkfV^JkfV^JkfV^JkfV^JkfV^JkfV^JkfV^JkfV^JkfV^JkP{&v5%Lis9})
+5qAs-p?ks%)$@{u7Q8S;@K9~ttIAs-p?ks%)$@{u7Q8S;@K9~ttIAs-p?ks%)$@{u7Q8S;@K9~tt
+IAs-p?ks%)$@{u7Q8S;@K9~ttIAs-p?ks%)$@{u7Q8S;@K9~ttIAs-p?ks%)$@{u7Q8S<f!4~2Xv
+<U=7J3i(jTheAFS@}ZCqg?uRFLm?ju`B2D*LOvAop^y)Sd?@5YAs-6)P{@ZuJ{0nykPn4?DC9#S9
+}4+U$cI8c6!M{v4~2Xv<U=7J3i(jTheAFS@}ZCqg?uRFLm?ju`B2D*LOvAop^y)Sd?@5YAs-6)P{
+@ZuJ{0nykPn4?DC9#S9}4+U$cI8c6!M{v4~2Xv<U=7J3i(jTheAFS@}ZCqg?uRFLm?ju`B2D5gnU
+NGXM}u4$Y+FnX2@rTd}hdJhJ0qoXNG)c$Y+LpX2@rTd}hdJhJ0qoXNG)c$Y+LpX2@rTd}hdJhJ0q
+oXNG)c$Y+LpX2@rTd}hdJhJ0qoXNG)c$Y+LpX2@rTd}hdJhJ0qoXNG)c$Y+LpX2@rTd}hdJhJ0qo
+r$Rmz@~Mzdg?uXHQz4%U`BccKLOvDpsgO^Fd@AHqA)gBQRLG}7J{9t*kWYntD&$ikp9=X@$frU+7
+4oT&PlbFc<WnJ^3i(vXr$Rmz@~Mzdg?uXHQz4%U`BccKLOvDpsgO^Fd@AHqA)gBQRLG}7J{9t*kW
+YntD&$ikp9=X@$frU+74oT&PlbFc<WnJ^3i(vXr$Rmz@~Mzdg?uXHQz4%U`BccKLOvDpsgO^Fd@A
+HqA)gWQ6(L^{@)aRp5%QHGUm5b1AzvBtl_6gl@|7W98S<4OUm5b1AzvBtl_6gl@|7W98S<4OUm5b
+1AzvBtl_6gl@|7W98S<4OUm5b1AzvBtl_6gl@|7W98S<4OUm5b1AzvBtl_6gl@|7W98S<4OUm5b1
+AzvBtl_6gW`BKQ2LcSF8rI0U$d@1BhAzuplQplG=z7+DMkS~RNDdbBbUkdqB$d^LC6!N8zFNJ(5<
+Vzu63i(pVmqNZ2@}-b3g?uUGOCeth`BKQ2LcSF8rI0U$d@1BhAzuplQplG=z7+DMkS~RNDdbBbUk
+dqB$d^LC6!N8zFNJ(5<Vzu63i(pVmqNZ2@}-b3g?uUGOCeth`BKQ2LcSF8rI0U$d@1BhAzuplQpl
+G=z7+DMkS~RNMaXxAd`HN4gnUQHcZPgt$ajW(XUKPkd}qjahJ0tpcZPgt$ajW(XUKPkd}qjahJ0t
+pcZPgt$ajW(XUKPkd}qjahJ0tpcZPgt$ajW(XUKPkd}qjahJ0tpcZPgt$ajW(XUKPkd}qjahJ0tp
+cZPgt$ajW(XUKPkd@JNzA>Ru5R>-$Pz7_JVkZ*;2E96@t-wOFw$hShi74of+Z-sm-<Xa)%3i(#Zw
+?e)Z@~x0>g?uaITOr>H`BuocLcSI9t&nepd@JNzA>Ru5R>-$Pz7_JVkZ*;2E96@t-wOFw$hShi74
+of+Z-sm-<Xa)%3i(#Zw?e)Z@~x0>g?uaITOr>H`BuocLcSI9t&nepd@JNzA>Ru5R>-$Pz7_JVkZ*
+;2E96@t-wOFw$hShi74jV+KN0d1AwLoF6Cpnt@{=Jy8S;}MKN<3qAwL=NlOaDD@{=Jy8S;}MKN<3
+qAwL=NlOaDD@{=Jy8S;}MKN<3qAwL=NlOaDD@{=Jy8S;}MKN<3qAwL=NlOaDD@{=Jy8S;}MKN<3q
+AwL=NlOaDD@{=Jy8S;}MKN<3)kROHoDC9>WKMMI#$d5vP6!N2xABFrV<VPVt3i(mUk3xPF@}rO+h
+5RVwM<G87`BBJ^LVgtTqmUnk{3zr{AwLTFQOJ)%eiZVfkROHoDC9>WKMMI#$d5vP6!N2xABFrV<V
+PVt3i(mUk3xPF@}rO+h5RVwM<G87`BBJ^LVgtTqmUnk{3zr{AwLTFQOJ)%eiZVfkROHoDC9>WKMM
+I#$d5vP6!N2xABFrV<VPVt3i(mUPlWtN$Zv%FM#yi3{AS2+hWuv8Z-)G4$Zv-HX2@@b{AS2+hWuv
+8Z-)G4$Zv-HX2@@b{AS2+hWuv8Z-)G4$Zv-HX2@@b{AS2+hWuv8Z-)G4$Zv-HX2@@b{AS2+hWuv8
+Z-)G4$Zv-HX2@@b{AS2+hWuv8Z-)G4$ge_v74oZ)UxoZC<X0iT3i(yYuR?wm@~e<vh5RbyS0TR&`
+BliTLVgwUtB^}}Ysqdc*{vnJwPd%J?ADUqTC!V9c5BIQE!nLlyR~Gumh9G&-CD9+OLl9?ZY|lZCA
++m`x0dYIlHFReTT6Cp$!;y#ttGp)WVe>=){@;?vRg}bYsqdc*{vnJwPd%J?ADUqTC!V9c5BIQE!n
+LlyR~Gumh9G&-CD9+OLl9?ZY|lZCA+m`x0dYIlHFReTT6Cp$!;y#twVMrWH&-~BV;#1b|YmsQg$O
+{H&S*ZWj9iGBV{*Ib|YmsQg$O{H&S*ZWj9iGBV{*Ib|YmsQg$O{H&S*ZWj9iGBV{*Ib|YmsQg$O{
+H&S*ZWj9iGBV{*Ib|YmsQg$O{H&S*ZWj9iGBV{*Ib|YmsQg$O{H&S*ZWj7?dA=wSdZb)`RvKx}!k
+nDzJHzd0u*$v5VNOnWA8<O3S?1p4FB)cKm4asguc0;lolHHK(hGaJ+yCK;P$!<t?L$Vu^-H_~tWH
+%(cA=wSdZb)`RvKx}!knDzJHzd0u*$v5VNOnWA8<O3S?1p4FB)cKm4asguc0;lolHHK(hGaJ+yCK
+;P$!<t?L$Vu^-H_~tWH%(cA=wSdZb)`RvKx}!knDzJHzd0u*$v5VNOnWA8<O1!*^Q9h2-%I0-3Zx
+@l-)?#jg;L;*^QLlNZE~)-ALJul-)?#jg;L;*^QLlNZE~)-ALJul-)?#jg;L;*^QLlNZE~)-ALJu
+l-)?#jg;L;*^QLlNZE~)-ALJul-)?#jg;L;*^QLlNZE~)-ALJul-)?#jg;L;*^QLlknDzJHzd0u*
+$v5VNOnWA8<O3S?1p4FB)cKm4asguc0;lolHHK(hGaJ+yCK;P$!<t?L$Vu^-H_~tWH%(cA=wSdZb
+)`RvKx}!knDzJHzd0u*$v5VNOnWA8<O3S?1p4FB)cKm4asguc0;lolHHK(hGaJ+yCK;P$!<t?L$V
+u^-H_~tWH%(cA=wSdZb)`RvKx}!knDzJHzd0u*$v5VNOnWA8<O3S?1p4FB)cKm4asgub|YjrLUto
+$H$rwJWH(ZFBV{*Ib|YmsQg$O{H&S*ZWj9iGBV{*Ib|YmsQg$O{H&S*ZWj9iGBV{*Ib|YmsQg$O{
+H&S*ZWj9iGBV{*Ib|YmsQg$O{H&S*ZWj9iGBV{*Ib|YmsQg$O{H&S*ZWj9iGBV{*Ib|YmsQg%bK8
+<O3S?1p4FB)cKm4asguc0;lolHHK(hGaJ+yCK;P$!<t?L$Vu^-H_~tWH%(cA=wSdZb)`RvKx}!kn
+DzJHzd0u*$v5VNOnWA8<O3S?1p4FB)cKm4asguc0;lolHHK(hGaJ+yCK;P$!<t?L$Vu^-H_~tWH%
+(cA=wSdZb)`RvKx}!knDzJHzd0u*$v5VNOnWA8<O3S?1p4FB)cKm4asguc0;lolHHK(hGaJ+yCK<
+)klhH`jgZ|4*^Q9hNZE~)-ALJul-)?#jg;L;*^QLlNZE~)-ALJul-)?#jg;L;*^QLlNZE~)-ALJu
+l-)?#jg;L;*^QLlNZE~)-ALJul-)?#jg;L;*^QLlNZE~)-ALJul-)?#jg;L;*^QLlNZE~)-ALJul
+-)?#4asguc0;lolHHK(hGaJ+yCK;P$!<t?L$Vu^-H_~tWH%(cA=wSdZb)`RvKx}!knDzJHzd0u*$
+v5VNOnWA8<O3S?1p4FB)cKm4asguc0;lolHHK(hGaJ+yCK;P$!<t?L$Vu^-H_~tWH%(cA=wSdZb)
+`RvKx}!knDzJHzd0u*$v5VNOnWA8<O3S?1p4FB)cKm4asguc0;lolHHK(hGaJ+yCK;P$!<t?L$Vu
+^-H_~tWH&-~BV;#1b|YjrLUto%H&S*ZWj9iGBV{*Ib|YmsQg$O{H&S*ZWj9iGBV{*Ib|YmsQg$O{
+H&S*ZWj9iGBV{*Ib|YmsQg$O{H&S*ZWj9iGBV{*Ib|YmsQg$O{H&S*ZWj9iGBV{*Ib|YmsQg$O{H
+&S*ZWj9iGBV{)vyCK;P$!<t?L$Vu^-H_~tWH%(cA=wSdZb)`RvKx}!knDzJHzd0u*$v5VNOnWA8<
+O3S?1p4FB)cKm4asguc0;lolHHK(hGaJ+yCK;P$!<t?L$Vu^-H_~tWH%(cA=wSdZb)`RvKx}!knD
+zJHzd0u*$v5VNOnWA8<O3S?1p4FB)cKm4asguc0;lolHHK(hGaJ+yCK;P$!<t?L$Vu^-H_~tWH%(
+cA=wSdZb)`RvKx}!2-%I0-3Zx@klhH`jg;L;*^QLlNZE~)-ALJul-)?#jg;L;*^QLlNZE~)-ALJu
+l-)?#jg;L;*^QLlNZE~)-ALJul-)?#jg;L;*^QLlNZE~)-ALJul-)?#jg;L;*^QLlNZE~)-ALJul
+-)?#jg;L;*^QLlNZE~)-H_~tWH%(cA=wSdZb)`RvKx}!knDzJHzd0u*$v5VNOnWA8<O3S?1p4FB)
+cKm4asguc0;lolHHK(hGaJ+yCK;P$!<t?L$Vu^-H_~tWH%(cA=wSdZb)`RvKx}!knDzJHzd0u*$v
+5VNOnWA8<O3S?1p4FB)cKm4asguc0;lolHHK(hGaJ+yCK;P$!<t?L$Vu^-H_~tWH%(cA=wSdZb)`
+RvKx}!knDzJHzd0u*$v5VNOmJ+H$rwJWH&-~BV;#Hb|YmsQg$O{H&S*ZWj9iGBV{*Ib|YmsQg$O{
+H&S*ZWj9iGBV{*Ib|YmsQg$O{H&S*ZWj9iGBV{*Ib|YmsQg$O{H&S*ZWj9iGBV{*Ib|YmsQg$O{H
+&S*ZWj9iGBV{*Ib|YmsQg$O{H&S*(vKx}!knDzJHzd0u*$v5VNOnWA8<O3S?1p4FB)cKm4asguc0
+;lolHHK(hGaJ+yCK;P$!<t?L$Vu^-H_~tWH%(cA=wSdZb)`RvKx}!knDzJHzd0u*$v5VNOnWA8<O
+3S?1p4FB)cKm4asguc0;lolHHK(hGaJ+yCK;P$!<t?L$Vu^-H_~tWH%(cA=wSdZb)`RvKx}!knDz
+JHzd0u*$v5VNOnWA8<O3S?1p4FB)cKmjgZ|4*^Q9h2-%I0-ALJul-)?#jg;L;*^QLlNZE~)-ALJu
+l-)?#jg;L;*^QLlNZE~)-ALJul-)?#jg;L;*^QLlNZE~)-ALJul-)?#jg;L;*^QLlNZE~)-ALJul
+-)?#jg;L;*^QLlNZE~)-ALJul-)?#jg;L;*$v5VNOnWA8<O3S?1p4FB)cKm4asguc0;lolHHK(hG
+aJ+yCK;P$!<t?L$Vu^-H_~tWH%(cA=wSdZb)`RvKx}!knDzJHzd0u*$v5VNOnWA8<O3S?1p4FB)c
+Km4asguc0;lolHHK(hGaJ+yCK;P$!<t?L$Vu^-H_~tWH%(cA=wSdZb)`RvKx}!knDzJHzd0u*$v5
+VNOnWA8<O3S?1p4FB)cKm4asguc0;lolHHK(hGaKFb|YjrLUto$H$rwJWj9iGBV{*Ib|YmsQg$O{
+H&S*ZWj9iGBV{*Ib|YmsQg$O{H&S*ZWj9iGBV{*Ib|YmsQg$O{H&S*ZWj9iGBV{*Ib|YmsQg$O{H
+&S*ZWj9iGBV{*Ib|YmsQg$O{H&S*ZWj9iGBV{*Ib|YmsB)cKm4asguc0;lolHHK(hGaJ+yCK;P$!
+<t?L$Vu^-H_~tWH%(cA=wSdZb)`RvKx}!knDzJHzd0u*$v5VNOnWA8<O3S?1p4FB)cKm4asguc0;
+lolHHK(hGaJ+yCK;P$!<t?L$Vu^-H_~tWH%(cA=wSdZb)`RvKx}!knDzJHzd0u*$v5VNOnWA8<O3
+S?1p4FB)cKm4asguc0;lolHHK(hGaJ+yCK;P$!<t?L$Vu^-3Zx@klhH`jgZ|4*^QLlNZE~)-5xg|
+i>p5;fBsqZ`Qbc2JpR|J@6RthKlgP2AAf#+xxV(9Z}0#7=i6WP*FXNQOFjOzy}$c|xOp7md>-d|J
+jmmp$A8@S;oj8qF&}$9e%0;gQ-K;U+q`V|%XYnNzkhGv@6GeQxxY8p_vXt(zC7Z~1HL}qbF=>3>F
+LMm;r;B#PvCia=JWK_{5n7P-=ClPa(?E^`I#^0XTF@D`Eq{d_xYLM=VyMOpZR@$=J)xT-{)t3pP%
+`Ce)#<A$KT`QlYi<A@o@n?*7y74SK7Z`LG%4z&(IppuQT+$&C7PbY}d>7`}g+!-aOx%`+IYJZ@xU
+_%Ok!#;OFE0Izv3p*5kt;J454fhQ{1Izn0hs>GZP3&hyXbH}`d>)?-dTf5gu_Jx<NX@3-}NwcO92
+V0|6zuWRU!AN6`1_1d#Pp2|EA`+0!p<H`8*PUF{iF+Pv;@!`IFPvi5jpWod3*LCo<Kt2xr^JLf8$
+MgJeaYjGCt49hxztmq}dj51C-}ld6KYRV`^|RN{UO#*N?DezP&t5-!{eSl2_MPv4?iurbJY(*;A0
+*A^OT~YEn*X@(emoc6@6TuN>tm<$wbQTHm-F$;=KtL3K6g5|A8(62cAFpX>VNL=@-%yWzJ>d7;Nv
+;w<E)&0*VpOz7`eXQtBE^3-u$ay=WIUSiTt?J<DG!<_44<5AK;v?`+S_@fBRtT@v`viKAg$dr+>Y
+(@I2Lzw;n!T*nGZl>-zjh5Z|A;|3P;-U*E|eew|hCA1|Ppb39&)e!hU7|J!>o`|D>rKi)t6d;$G?
+lkd&`-mLG<_urfM_tyEnwSRA|-&@}g^!+&B5A*UUAMdZi&%ym1+|R-N9Nf>r{T$rS!TlWEf5O4_`
+cu!;{`-Fb`wuP*
+"""
+WS = [1, 0, 1, 4, 0, 2, 2, 10, 3]        # Zeile 50100: Sound je Waffe
+SID_CLOCK = 985248                       # PAL-C64
+SID_RATE = [9, 32, 63, 95, 149, 220, 267, 313, 392, 977, 1954, 3126, 3907,
+            11720, 19532, 31251]         # Takte pro Huellkurvenschritt
+
+
+def sid_render(events, cycles, sr=22050):
+    """Registerzugriffe [(takt, register, wert), ...] -> 16-Bit-Samples."""
+    from array import array
+    cps = SID_CLOCK / sr
+    reg = [0] * 25
+    reg[24] = 15                          # BASIC setzt die Lautstaerke vorab
+    acc = [0.0, 0.0, 0.0]
+    lfsr = [0x7FFFF8] * 3
+    noise = [0, 0, 0]
+    env = [0, 0, 0]
+    state = [2, 2, 2]                     # 0 Attack, 1 Decay/Sustain, 2 Release
+    ecnt = [0.0, 0.0, 0.0]
+    out = array("h")
+    i, n_ev, t = 0, len(events), 0.0
+    limit = cycles + 0.6 * SID_CLOCK
+    while t < limit:
+        while i < n_ev and events[i][0] <= t:
+            _, r, v = events[i]
+            i += 1
+            if r in (4, 11, 18):
+                vo = r // 7
+                if v & 1 and not reg[r] & 1:
+                    state[vo] = 0
+                elif reg[r] & 1 and not v & 1:
+                    state[vo] = 2
+            if r < 25:
+                reg[r] = v
+        mix = 0
+        busy = False
+        for vo in (0, 1, 2):
+            b = vo * 7
+            ctrl = reg[b + 4]
+            st, e = state[vo], env[vo]
+            if st == 2 and e == 0 and not ctrl & 0xF0:
+                continue
+            if ctrl & 0xF0 and e:
+                busy = True
+            c = ecnt[vo] + cps            # Huellkurve
+            while True:
+                if st == 0:
+                    p = SID_RATE[reg[b + 5] >> 4]
+                    if c < p:
+                        break
+                    c -= p
+                    e += 1
+                    if e >= 255:
+                        e, st = 255, 1
+                else:
+                    if st == 1:
+                        if e <= (reg[b + 6] >> 4) * 17:
+                            c = 0.0
+                            break
+                        p = SID_RATE[reg[b + 5] & 15]
+                    else:
+                        if e == 0:
+                            c = 0.0
+                            break
+                        p = SID_RATE[reg[b + 6] & 15]
+                    p *= 1 if e > 93 else 2 if e > 54 else 4 if e > 26 else 8 if e > 14 else 16 if e > 6 else 30
+                    if c < p:
+                        break
+                    c -= p
+                    e -= 1
+            ecnt[vo], state[vo], env[vo] = c, st, e
+            old = acc[vo]                 # Oszillator
+            new = old + (reg[b] | reg[b + 1] << 8) * cps
+            if ctrl & 0x80:
+                l = lfsr[vo]
+                k = int(new) // 1048576 - int(old) // 1048576
+                if k:
+                    for _ in range(k):
+                        l = ((l << 1) | (((l >> 22) ^ (l >> 17)) & 1)) & 0x7FFFFF
+                    lfsr[vo] = l
+                    noise[vo] = ((l >> 20 & 1) << 11 | (l >> 18 & 1) << 10 | (l >> 14 & 1) << 9
+                                 | (l >> 11 & 1) << 8 | (l >> 9 & 1) << 7 | (l >> 5 & 1) << 6
+                                 | (l >> 2 & 1) << 5 | (l & 1) << 4)
+                w = noise[vo]
+            elif ctrl & 0x20:
+                w = int(new) >> 12 & 0xFFF
+            elif ctrl & 0x10:
+                a = int(new) & 0xFFFFFF
+                w = ((a ^ 0xFFFFFF) if a & 0x800000 else a) >> 11 & 0xFFF
+            else:
+                w = 2048
+            if new >= 16777216.0:
+                new -= 16777216.0
+            acc[vo] = new
+            mix += (w - 2048) * e
+        v = int(mix * (reg[24] & 15) * 0.0013)
+        out.append(32767 if v > 32767 else -32767 if v < -32767 else v)
+        t += cps
+        if t > cycles and not busy:
+            break
+    return out
+
+
+class Sound:
+    """Spielt die Effekte ueber pygame; ohne pygame oder Soundkarte bleibt es still."""
+
+    def __init__(self):
+        self.ok = False
+        self.snd = {}
+        self.dur = {}
+        try:
+            os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+            import pygame.mixer as mixer
+            mixer.init(22050, -16, 1, 512)
+            self.mixer = mixer
+            self.channel = mixer.Channel(0)
+        except Exception:                # kein pygame, kein Audiogeraet, ...
+            return
+        self.ok = True
+        data = json.loads(zlib.decompress(base64.b85decode("".join(SND_BLOB.split()))))
+        self.logs = {}
+        for n, (cycles, flat) in data.items():
+            ev, t = [], 0
+            for j in range(0, len(flat), 3):
+                t += flat[j]
+                ev.append((t, flat[j + 1], flat[j + 2]))
+            self.logs[int(n)] = (ev, cycles)
+        import threading
+        threading.Thread(target=self._render_all, daemon=True).start()
+
+    def _render_all(self):
+        for n in (9, 7, 8, 1, 0, 2, 4, 10, 3, 6):
+            try:
+                ev, cycles = self.logs[n]
+                pcm = sid_render(ev, cycles)
+                self.snd[n] = self.mixer.Sound(buffer=pcm.tobytes())
+                self.dur[n] = cycles / SID_CLOCK
+            except Exception:
+                pass
+
+    def play(self, n):
+        """Effekt starten; Rueckgabe: Dauer der Originalroutine in Sekunden (0 = stumm)."""
+        if not self.ok or n not in self.snd:
+            return 0
+        try:
+            self.channel.play(self.snd[n])   # ein Kanal: der SID spielt nur einen Effekt
+        except Exception:
+            return 0
+        return self.dur[n]
+
+    def stop(self):
+        if self.ok:
+            try:
+                self.channel.stop()
+            except Exception:
+                pass
+
 
 class Abbruch(Exception):
     """Spiel beenden."""
@@ -253,6 +537,7 @@ class Screen:
         self.cells = [[(" ", 0, 9)] * W for _ in range(H)]
         self.row = self.col = 0
         self.status_text = ""
+        self.sound = None
 
     def cls(self, border=None, bg=None, ink=None):
         if border is not None:
@@ -547,6 +832,11 @@ class Game:
     def R(self, n):
         """int(rnd(1)*n)"""
         return int(self.rng.random() * n)
+
+    def ton(self, n):
+        """sys so,n - Rueckgabe: Dauer in Sekunden, 0 ohne Ton."""
+        snd = self.s.sound
+        return snd.play(n) if snd else 0
 
     def datum(self):
         return "%d-%d" % (1925 + self.month // 12, self.month % 12 + 1)
@@ -859,7 +1149,7 @@ class Game:
         s.write("spieler " + P.name)
         s.at(12, 10)
         s.write("ist an der reihe...")
-        s.sleep(1.2)
+        s.sleep(max(1.2, self.ton(9)))                    # 4010
         for g in P.gang:                                  # 4015
             g.en += g.kr // 10 + 1
             g.en = min(g.en, 2 + g.kr // 4 + g.bt // 4)
@@ -1798,12 +2088,15 @@ class Game:
             rd[x] = (rd[x] + 1) % 10
             if self.R(g.in_ / 8) == 0 or rd[x] != cd[x]:  # 20125
                 ton = "             ...klick..."
+                self.ton(7)
             else:
                 ton = "             ...KLACK!"
+                self.ton(8)
                 if rd == cd:
                     break
             y -= 1
             if y <= 0:
+                self.ton(6)                               # 20140: Alarm
                 s.cls(0, 0, 11)
                 s.say("'verdammt...! das ging daneben! da kommt jemand!'")
                 s.pause()
@@ -2309,7 +2602,8 @@ class Game:
             if hit is None:
                 return meldung("verfehlt!", 0.7)
             draw(f, target=hit)
-            s.sleep(0.25 if w != 4 else 0.4)
+            for _ in range(2 if w == 4 else 1):           # 30240
+                s.sleep(max(0.25, self.ton(WS[w])))
             kr, bt = (30, 30) if (side == 2 and not p2) else (g.kr, g.bt)
             if self.R(TS[w]) == 0 or self.R(kr / 10 + 1) == 0:      # 30247
                 return meldung("verfehlt!", 0.7)
@@ -2462,13 +2756,18 @@ def main():
     ap.add_argument("--schmal", action="store_true",
                     help="eine Spalte pro Zeichen (40x25) statt der breiten "
                          "Darstellung im Querformat (80x25)")
+    ap.add_argument("--kein-ton", action="store_true", help="Sound abschalten")
     args = ap.parse_args()
     locale.setlocale(locale.LC_ALL, "")
     import curses
     os.environ.setdefault("ESCDELAY", "25")
 
+    sound = None if args.kein_ton else Sound()   # vor curses, falls die Audio-Bibliothek etwas ausgibt
+
     def wrapped(stdscr):
-        spiel(Screen(CursesBackend(stdscr, args.ascii, not args.schmal)), args)
+        scr = Screen(CursesBackend(stdscr, args.ascii, not args.schmal))
+        scr.sound = sound
+        spiel(scr, args)
 
     try:
         curses.wrapper(wrapped)
