@@ -33,6 +33,29 @@ python3 mafia.py
 | `--kein-ton` | Switch the sound off |
 | `--ascii` | Use ASCII characters only, for terminals without Unicode |
 
+## Windows and PowerShell
+
+The game is written for Linux. From Windows there are three ways to play; none of them has been tested by the author yet.
+
+- **Join a network game over SSH (no Python needed).** Windows 10 and 11 include an SSH client:
+
+  ```powershell
+  ssh -i $HOME\.ssh\your_key mafia@host
+  ```
+
+  Use Windows Terminal rather than the old console window, for the colours and block characters. There is no sound this way.
+
+- **Run `mafia.py` in PowerShell.** Python for Windows has no `curses` module; the package `windows-curses` adds it:
+
+  ```powershell
+  pip install windows-curses pygame
+  python mafia.py
+  ```
+
+  This should cover local play and `--connect` (with sound). Colours, some box characters and key handling may differ; try `--ascii` if the picture looks wrong. Hosting (`--server`) and the forced-command side (`--client`) do not work on Windows, because they use a Unix socket.
+
+- **Use WSL.** Inside the Windows Subsystem for Linux everything runs as on Linux, including the host.
+
 ## Online multiplayer
 
 One Linux machine runs the game as host. Players log in over SSH, and each player's SSH key decides who they are. Everyone sees the same screen; the host accepts keys only from the player who is being asked. That is normally the player whose turn it is, but also the defender in a gang war, the victim of a prison brawl, and a freed prisoner naming their payment.
