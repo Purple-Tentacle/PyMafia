@@ -82,7 +82,7 @@ python3 mafia.py --connect mafia@host
 ### How a network game runs
 
 - **Setup:** the first player to connect chooses the end year and score weight, decides whether the original's negative-number loopholes stay open, and starts the game with `Enter` once everyone is in the lobby (up to four players). Each player then enters their gang name and stops their own dice.
-- **Status line:** below the picture, `+name` is connected, `-name` is missing, `xname` has been removed, and `>` marks who is being asked. `ZEIT n` is that player's remaining idle time.
+- **Status line:** below the picture, `+name` is connected, `-name` is missing, `xname` has been removed, and `>` marks who is being asked. `ZEIT n` is that player's remaining idle time. Names are written out when the line fits and shortened only as far as needed.
 - **Turn timer:** the clock runs only while the game waits for you and restarts with every key press. At zero, open questions are answered with no or 0, a running fight counts as given up, and your turn ends.
 - **Disconnects:** the game pauses and shows whom it is waiting for. After the waiting time the player sits out that turn; on later turns they are skipped at once. A player who logs in again with their key simply continues. After ten skipped turns in a row the player is removed from the game.
 - **Saving:** if the host is restarted, the first player to connect is asked whether to continue the saved game.

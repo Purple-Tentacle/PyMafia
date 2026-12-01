@@ -732,12 +732,13 @@ class CursesBackend:
                            self.attr(1 if s.border != 1 else 0, s.border))
             except self.c.error:
                 pass
-        info = getattr(s, "info_text", "")
+        breite = min(cols - ox - 1, W * sx)
+        info = s.info_zeile(breite) if hasattr(s, "info_zeile") else getattr(s, "info_text", "")
         if info:                          # Netzspiel: Verbindungen und Zeit
             row = oy + H + 1 if oy + H + 1 < rows else 0 if oy > 0 else -1
             if row >= 0:
                 try:
-                    scr.addstr(row, ox, info.upper()[:min(cols - ox - 1, W * sx)],
+                    scr.addstr(row, ox, info.upper()[:breite],
                                self.attr(7 if s.border != 7 else 0, s.border))
                 except self.c.error:
                     pass
@@ -3045,22 +3046,22 @@ class NetBackend:
         return name in self.abw
 
     # ---- Ausgabe
-    def info_zeile(self):
+    def info_teile(self):
         teile = []
         for n in self.spieler or self.namen():
             z = "x" if n in self.raus else "+" if self.conn(n) else "-"
-            teile.append((">" if n == self.asked else " ") + z + n[:8])
-        return " ".join(teile) + ("   " + self.extra if self.extra else "")
+            teile.append([(">" if n == self.asked else " ") + z, n])
+        return [teile, self.extra]
 
     def pump(self):
-        info = self.info_zeile()
+        info = self.info_teile()
         for c in self.offene():
             if c.bild != self.frame_id and self.frame:
                 c.bild = self.frame_id
                 c.send(self.frame)
             if c.info != info:
                 c.info = info
-                c.send({"t": "i", "x": info})
+                c.send({"t": "i", "p": info[0], "e": info[1]})
 
     def render(self, s):
         frame = {"t": "f", "b": s.border, "s": s.status_text,
@@ -3166,7 +3167,18 @@ class Fernbild:
         self.border = 9
         self.cells = [[(" ", 0, 9)] * W for _ in range(H)]
         self.status_text = ""
-        self.info_text = ""
+        self.teile, self.extra = [], ""
+
+    def info_zeile(self, breite):
+        """Namen ausgeschrieben, wenn Platz ist; sonst so weit gekuerzt wie noetig."""
+        text = ""
+        for n in range(13, 0, -1):
+            text = " ".join(z + name[:n] for z, name in self.teile)
+            if self.extra:
+                text += "   " + self.extra
+            if len(text) <= breite:
+                break
+        return text
 
     def frame(self, m):
         c, f, g = m["c"], m["f"], m["g"]
@@ -3195,7 +3207,8 @@ def client(stdscr, lese, schreibe, args, sound):
                 if m.get("t") == "f":
                     bild.frame(m)
                 elif m.get("t") == "i":
-                    bild.info_text = str(m.get("x", ""))[:80]
+                    bild.teile = [(str(z)[:2], str(n)[:13]) for z, n in m.get("p", [])][:8]
+                    bild.extra = str(m.get("e", ""))[:40]
                 elif m.get("t") == "s" and sound:
                     sound.play(int(m.get("n", -1)))
                 lage["neu"] = True
