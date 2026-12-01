@@ -85,6 +85,7 @@ python3 mafia.py --connect mafia@host
 - **Status line:** below the picture, `+name` is connected, `-name` is missing, `xname` has been removed, and `>` marks who is being asked. `ZEIT n` is that player's remaining idle time. Names are written out when the line fits and shortened only as far as needed.
 - **Turn timer:** the clock runs only while the game waits for you and restarts with every key press. At zero, open questions are answered with no or 0, a running fight counts as given up, and your turn ends.
 - **Disconnects:** the game pauses and shows whom it is waiting for. After the waiting time the player sits out that turn; on later turns they are skipped at once. A player who logs in again with their key simply continues. After ten skipped turns in a row the player is removed from the game.
+- **Nobody connected:** the game stands still. No waiting time runs, nobody sits out and no month passes until a player logs in again.
 - **Saving:** if the host is restarted, the first player to connect is asked whether to continue the saved game.
 
 The online mode has been tested with scripted clients over the local socket, not yet over a real SSH connection.

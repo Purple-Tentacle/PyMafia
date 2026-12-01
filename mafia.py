@@ -3087,9 +3087,30 @@ class NetBackend:
                 c.keys.get_nowait()
 
     # ---- Eingabe
+    def jemand_da(self):
+        da = self.namen()
+        if not self.spieler:
+            return bool(da)
+        return any(n in da for n in self.spieler if n not in self.raus)
+
+    def pause(self):
+        """Ist kein Mitspieler verbunden, steht das Spiel: keine Wartezeit
+        laeuft, niemand setzt aus, kein Monat vergeht."""
+        if self.jemand_da():
+            return False
+        log("niemand verbunden - Spiel pausiert")
+        self.extra = "pause - niemand verbunden"
+        while not self.jemand_da():
+            self.pump()
+            time.sleep(0.2)
+        self.extra = ""
+        log("Spiel geht weiter")
+        return True
+
     def read(self, timeout=None, auto="\n"):
         import queue
         name = self.asked
+        self.pause()
         t0 = last = time.time()
         if name is None:                  # irgendein Mitspieler; nach 10 s geht es weiter
             while True:
@@ -3100,6 +3121,8 @@ class NetBackend:
                             return c.keys.get_nowait()
                         except queue.Empty:
                             pass
+                if self.pause():
+                    t0 = time.time()
                 dt = time.time() - t0
                 if timeout is not None and dt >= timeout:
                     return None
@@ -3114,7 +3137,10 @@ class NetBackend:
             now = time.time()
             dt, last = min(now - last, 0.5), now
             c = self.conn(name)
-            if c is None:                 # Spieler fehlt: Pause, dann setzt er aus
+            if c is None and self.pause():
+                last = time.time()
+                continue
+            if c is None:                 # Spieler fehlt: warten, dann setzt er aus
                 self.fehlt += dt
                 if self.timer and (name in self.sofort or self.fehlt >= self.warte):
                     self.auto.add(name)
