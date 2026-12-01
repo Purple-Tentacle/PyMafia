@@ -472,9 +472,16 @@ class Sound:
         try:
             os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
             import pygame.mixer as mixer
-            mixer.init(22050, -16, 1, 512)
+            try:                         # Format nicht vom Geraet aendern lassen
+                mixer.init(22050, -16, 1, 512, allowedchanges=0)
+            except TypeError:
+                mixer.init(22050, -16, 1, 512)
             self.mixer = mixer
             self.channel = mixer.Channel(0)
+            # was das Geraet wirklich bekommen hat (Windows liefert gern Stereo)
+            self.rate, fmt, self.kanaele = mixer.get_init()
+            if fmt != -16:
+                raise RuntimeError("Audioformat %s wird nicht unterstuetzt" % fmt)
         except Exception as e:           # kein pygame, kein Audiogeraet, ...
             self.fehler = "%s: %s" % (type(e).__name__, e)
             return
@@ -487,7 +494,10 @@ class Sound:
         for n in (9, 7, 8, 1, 0, 2, 4, 10, 3, 6):
             try:
                 ev, cycles = self.logs[n]
-                pcm = sid_render(ev, cycles)
+                pcm = sid_render(ev, cycles, self.rate)
+                if self.kanaele > 1:     # Mono auf alle Kanaele verteilen
+                    from array import array
+                    pcm = array("h", [v for v in pcm for _ in range(self.kanaele)])
                 self.snd[n] = self.mixer.Sound(buffer=pcm.tobytes())
                 self.dur[n] = cycles / SID_CLOCK
             except Exception as e:
@@ -3365,6 +3375,11 @@ def tontest():
             print("  %s -m pip install pygame-ce" % sys.executable)
         return
     print("Audio bereit:", snd.mixer.get_init())
+    try:
+        import pygame
+        print("pygame", pygame.version.ver, "- Treiber:", os.environ.get("SDL_AUDIODRIVER", "Standard"))
+    except Exception:
+        pass
     for n, name in ((9, "Zugbeginn"), (2, "Revolver"), (7, "Tresor-Klick"), (8, "Tresor-Klack")):
         t = time.time()
         while n not in snd.snd and time.time() - t < 10 and not snd.fehler:
