@@ -107,7 +107,7 @@ python3 mafia.py --connect mafia@host
 
 ### How a network game runs
 
-- **Setup:** the first player to connect chooses the end year and score weight, decides whether the original's negative-number loopholes stay open, and starts the game with `Enter` once everyone is in the lobby (up to four players). Each player then enters their gang name and stops their own dice.
+- **Setup:** the first player to connect chooses the end year, the score weight and how the starting values are set, decides whether the original's negative-number loopholes stay open, and starts the game with `Enter` once everyone is in the lobby (up to four players). Each player then enters their gang name and stops their own dice.
 - **Status line:** below the picture, `+name` is connected, `-name` is missing, `xname` has been removed, and `>` marks who is being asked. `ZEIT n` is that player's remaining idle time. Names are written out when the line fits and shortened only as far as needed.
 - **Turn timer:** the clock runs only while the game waits for you and restarts with every key press. At zero, open questions are answered with no or 0, a running fight counts as given up, and your turn ends.
 - **Disconnects:** the game pauses and shows whom it is waiting for. After the waiting time the player sits out that turn; on later turns they are skipped at once. A player who logs in again with their key simply continues. After ten skipped turns in a row the player is removed from the game.
@@ -155,6 +155,15 @@ A blue `G` (cash transport) or a red `B` (mayor) appears on the map after the ma
 
 At the start you choose the year the game ends (1928–1978), the score weight (0.1–2) and the number of players. Each player then names their character and gang and stops three running dice for strength, intelligence and brutality.
 
+A question at setup decides how the starting values are set:
+
+1. every player rolls their own, as in the original
+2. the first player rolls once and everyone gets those values
+3. everyone gets 30 / 30 / 30
+4. the values are typed in (10–99 each) and apply to everyone
+
+With 2 to 4, every player also starts with the same capital, drawn once from the original's 5000–7000 $ range.
+
 Every turn is one month. Movement points depend on your vehicle, and entering a building costs extra. Crimes raise your score, the score sets your rank, and a higher rank unlocks more: tips and jobs in the pub, your own gang, bank jobs, better weapons. It also brings roadblocks and tougher police.
 
 The player with the most points at the end year wins. The game ends early when a player reaches the top rank and has both robbed the cash transport and killed the mayor.
@@ -177,6 +186,7 @@ Different from the original:
 - Movement uses `WASD` or the arrow keys.
 - Save and load were added; the original had no save game.
 - Online multiplayer was added; the original is hot-seat only.
+- Equal starting values for all players are optional; the original always rolls per player.
 
 ## Sound
 

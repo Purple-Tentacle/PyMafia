@@ -858,6 +858,9 @@ class Game:
         self.kf = "ks"            # Kampfschauplatz
         self.win = 0              # Sieger des letzten Kampfes
         self.neg_ok = True        # negative Eingaben wie im Original zulassen
+        self.gleich = 0           # 0 jeder wuerfelt, 1 einmal wuerfeln, 2 fest, 3 eingegeben
+        self.werte = None         # gemeinsame Kraft, Intelligenz, Brutalitaet
+        self.startkap = None      # gemeinsames Startkapital
         self.netz = None          # NetBackend im Netzspiel
 
     # ---- Hilfen -----------------------------------------------------------
@@ -977,6 +980,24 @@ class Game:
             self.x8 = val(s.input(6))
             if 0.1 <= self.x8 <= 2:
                 break
+        s.cls(9, 9, 0)                                # Zusatz: gleiche Startwerte
+        s.say("eigenschaften der spieler:")
+        s.say("1 jeder wuerfelt selbst (original)", 2)
+        s.say("2 einer wuerfelt, alle bekommen dieselben werte")
+        s.say("3 alle bekommen 30 / 30 / 30")
+        s.say("4 werte eingeben, fuer alle gleich")
+        s.say("bei 2 bis 4 ist auch das startkapital fuer alle gleich.", 2)
+        self.gleich = int(s.keys("1234", "1")) - 1
+        if self.gleich == 2:
+            self.werte = [30, 30, 30]
+        elif self.gleich == 3:
+            self.werte = []
+            for label in ("kraft", "intelligenz", "brutalitaet"):
+                while True:
+                    x = self.num("%s (10-99):" % label)
+                    if 10 <= x <= 99:
+                        break
+                self.werte.append(x)
 
     def spieler_anlegen(self, i, name=None):
         s = self.s
@@ -992,12 +1013,24 @@ class Game:
         self.players.append(P)
         s.cls()                                       # 300
         s.say("eigenschaften:")
-        kr = self.wuerfeln("kraft:")
-        in_ = self.wuerfeln("intelligenz:") | 30      # Zeile 311: "x or 30"
-        bt = self.wuerfeln("brutalitaet:")
+        if self.werte:                                # fuer alle gleich
+            kr, in_, bt = self.werte
+            s.say("kraft: %d" % kr)
+            s.say("intelligenz: %d" % in_)
+            s.say("brutalitaet: %d" % bt)
+        else:
+            kr = self.wuerfeln("kraft:")
+            in_ = self.wuerfeln("intelligenz:") | 30  # Zeile 311: "x or 30"
+            bt = self.wuerfeln("brutalitaet:")
+            if self.gleich == 1:                      # der erste wuerfelt fuer alle
+                self.werte = [kr, in_, bt]
         s.say("energie: 5")
         P.gang = [Gangster(name, 0, 5, kr, in_, bt)]
         P.ka = self.R(5) * 500 + 5000
+        if self.gleich:
+            if self.startkap is None:
+                self.startkap = P.ka
+            P.ka = self.startkap
         s.say("kapital: %d $" % P.ka)
         s.pause()
 
