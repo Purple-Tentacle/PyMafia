@@ -11,7 +11,11 @@ Kampfschauplaetze folgen dem BASIC-Listing des Originals (die Zeilennummern
 in den Kommentaren verweisen darauf). Die Bildschirmtexte sind neu
 geschrieben. Grafiken und Sound des Originals gibt es nicht.
 
-Start:   python3 mafia.py            (Terminal mit mindestens 40x25 Zeichen)
+Start:   python3 mafia.py
+
+Ab 80x25 Zeichen wird das Bild im Querformat gezeichnet (zwei Spalten pro
+Zeichen), darunter schmal mit 40x25. Die Groesse des Bildes bestimmt die
+Schriftgroesse des Terminals.
 Hilfe:   python3 mafia.py --help
 
 Nur Python-Standardbibliothek (curses), Python 3.8 oder neuer.
@@ -207,6 +211,8 @@ LEGENDE = [("M", "schlupfwinkel (motel)"), ("P", "kneipe"), ("W", "waffenladen")
 GFX = ("─♠│──▔─▏▕╮╰╯└╲╱┌┐●▁♥▏╭╳○♣▕♦┼▒│π◥"
        " ▌▄▔▁▏▒▕▒◤▕├▗└┐▂┌┴┬┤▎▍▕▔▔▃┘▖▝┘▘▚")
 LOW = "@abcdefghijklmnopqrstuvwxyz[£]^<"
+# Zeichen, die in der breiten Darstellung verdoppelt statt gesperrt werden
+STRETCH = set("─▔▁▄▃▂▒#┼┬┴+")
 
 # C64-Farben -> xterm-256 bzw. 8 Grundfarben (+ fett)
 C256 = [16, 231, 88, 80, 97, 71, 19, 228, 130, 58, 174, 239, 244, 157, 105, 249]
@@ -358,11 +364,12 @@ class Screen:
 
 
 class CursesBackend:
-    def __init__(self, stdscr, ascii_only=False):
+    def __init__(self, stdscr, ascii_only=False, wide=True):
         import curses
         self.c = curses
         self.scr = stdscr
         self.ascii = ascii_only
+        self.wide = wide
         curses.curs_set(0)
         stdscr.keypad(True)
         self.pairs = {}
@@ -405,19 +412,28 @@ class CursesBackend:
             scr.refresh()
             return
         scr.bkgd(" ", self.attr(s.border, s.border))
-        oy, ox = (rows - H) // 2, (cols - W) // 2
+        # Terminalzellen sind etwa doppelt so hoch wie breit: jede Spielzelle
+        # wird zwei Spalten breit gezeichnet, damit das Bild wie beim C64
+        # im Querformat erscheint.
+        sx = 2 if (self.wide and cols >= 2 * W) else 1
+        oy, ox = (rows - H) // 2, (cols - W * sx) // 2
         for y in range(H):
             for x in range(W):
                 ch, fg, bg = s.cells[y][x]
                 if self.ascii and ord(ch) > 126:
                     ch = "+"
+                if sx == 2:
+                    ch += ch if ch in STRETCH else " "
                 try:
-                    scr.addstr(oy + y, ox + x, ch, self.attr(fg, bg))
+                    scr.addstr(oy + y, ox + x * sx, ch, self.attr(fg, bg))
                 except self.c.error:
                     pass
         if s.status_text and oy + H < rows:
+            text = s.status_text.upper()[:W]
+            if sx == 2:
+                text = " ".join(text)
             try:
-                scr.addstr(oy + H, ox, s.status_text.upper()[:W],
+                scr.addstr(oy + H, ox, text,
                            self.attr(1 if s.border != 1 else 0, s.border))
             except self.c.error:
                 pass
@@ -2443,13 +2459,16 @@ def main():
     ap.add_argument("--seed", type=int, default=None, help="Startwert fuer den Zufall")
     ap.add_argument("--ascii", action="store_true",
                     help="nur ASCII-Zeichen verwenden (fuer Terminals ohne Unicode)")
+    ap.add_argument("--schmal", action="store_true",
+                    help="eine Spalte pro Zeichen (40x25) statt der breiten "
+                         "Darstellung im Querformat (80x25)")
     args = ap.parse_args()
     locale.setlocale(locale.LC_ALL, "")
     import curses
     os.environ.setdefault("ESCDELAY", "25")
 
     def wrapped(stdscr):
-        spiel(Screen(CursesBackend(stdscr, args.ascii)), args)
+        spiel(Screen(CursesBackend(stdscr, args.ascii, not args.schmal)), args)
 
     try:
         curses.wrapper(wrapped)

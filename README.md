@@ -4,13 +4,17 @@ A remake of the Commodore 64 game **Mafia** (Igelsoft, 1986) for the Linux termi
 
 Chicago, 1925. One to four players take turns at the same keyboard and work their way up from *Anfaenger* to *Chef der Unterwelt*: picking pockets, smuggling alcohol, squeezing shops for protection money, robbing banks, hiring a gang and fighting the police.
 
-The game runs in a 40x25 character screen with the C64 colour palette, border included. All game text is in German, as in the original.
+The game shows the C64's 40x25 character screen with its colour palette, border included. All game text is in German, as in the original.
 
 ## Requirements
 
 - Python 3.8 or newer
-- A terminal of at least 40x25 characters with UTF-8 support
+- A terminal with UTF-8 support: 80x25 characters or more for the landscape picture, at least 40x25 for the narrow one
 - No third-party packages; only the standard library (`curses`) is used
+
+Terminal cells are about twice as tall as they are wide, so from 80 columns on every game character is drawn two columns wide. That gives the picture the C64's landscape shape. Below 80 columns, or with `--schmal`, one column per character is used.
+
+The size of the picture follows the terminal's font size: zoom the terminal (usually `Ctrl` `+`) until the 80x25 picture fills the window.
 
 256-colour terminals get the closest match to the C64 palette. 8-colour terminals work with a reduced palette.
 
@@ -24,6 +28,7 @@ python3 mafia.py
 |---|---|
 | `--save FILE` | Save game file (default: `mafia.sav` in the current directory) |
 | `--seed N` | Fixed seed for the random number generator |
+| `--schmal` | One column per character (40x25) instead of the landscape picture |
 | `--ascii` | Use ASCII characters only, for terminals without Unicode |
 
 ## Controls
