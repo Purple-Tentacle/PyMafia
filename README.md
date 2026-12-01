@@ -31,6 +31,7 @@ python3 mafia.py
 | `--seed N` | Fixed seed for the random number generator |
 | `--schmal` | One column per character (40x25) instead of the landscape picture |
 | `--grafik MODE` | How pictures are drawn: `auto` (default), `sixel`, `kitty` or `block` |
+| `--farben MODE` | Colours of block pictures: `auto` (default), `echt` (24-bit) or `256` |
 | `--kein-ton` | Switch the sound off |
 | `--tontest` | Check the sound: reports why there is none, or plays a few effects |
 | `--ascii` | Use ASCII characters only, for terminals without Unicode |
@@ -200,7 +201,9 @@ The game contains the original's 15 pictures: one for each kind of location (the
 How they are drawn depends on the terminal:
 
 - **True pixels** (160x200, as on the C64) in terminals that support Sixel graphics or the Kitty graphics protocol. The game asks the terminal at start-up.
-- **Quarter-block characters** everywhere else: 160x50 points in the landscape picture and 80x50 in the narrow one, with two colours per character. Fine detail and shading are lost.
+- **Quarter-block characters with blended colours** everywhere else: 160x50 points in the landscape picture and 80x50 in the narrow one. Every quarter of a character gets the average colour of the picture points it covers, and each character uses the two colours and the pattern that come closest. Shaded areas turn into smooth mixed tones; fine detail is softened.
+
+  The blended colours are written as 24-bit colours when the terminal announces true-colour support (`COLORTERM=truecolor`, or a `TERM` naming Alacritty, kitty, foot, WezTerm or Ghostty), otherwise as the nearest of the terminal's 256 colours, which is visibly rougher. `--farben echt` or `--farben 256` overrides the choice; over SSH, where `COLORTERM` usually does not arrive, `--farben echt` may be needed. On terminals with fewer than 256 colours, and on Windows, a simpler two-colour conversion in the C64 palette is used.
 
 `--grafik block`, `--grafik sixel` or `--grafik kitty` force one method; the default is `auto`. The pixel methods have been checked by decoding what the game sends, not yet in real terminals, so use `--grafik block` if the picture looks wrong.
 

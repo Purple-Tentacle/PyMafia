@@ -1367,6 +1367,97 @@ def bild_zellen(name, cols):
     return rows
 
 
+XLV = (0, 95, 135, 175, 215, 255)         # Stufen des xterm-256-Farbwuerfels
+
+
+def farbe256(c):
+    """Naechste xterm-256-Farbe zu einem RGB-Wert: (nummer, rgb)."""
+    q = [min(range(6), key=lambda k: abs(XLV[k] - v)) for v in c]
+    w = (XLV[q[0]], XLV[q[1]], XLV[q[2]])
+    g = min(range(24), key=lambda k: abs(8 + 10 * k - sum(c) / 3))
+    grau = (8 + 10 * g,) * 3
+    bunt = max(c) - min(c) > 24 and len(set(q)) > 1   # Farbton erhalten, nicht ins Grau kippen
+    if bunt or sum((a - b) ** 2 for a, b in zip(w, c)) <= sum((a - b) ** 2 for a, b in zip(grau, c)):
+        return 16 + 36 * q[0] + 6 * q[1] + q[2], w
+    return 232 + g, grau
+
+
+def bild_misch(name, cols, echt):
+    """Bild aus Viertelbloecken mit Mischfarben: jedes Viertel bekommt den
+    Farbmittelwert seiner Bildpunkte, und je Zeichen werden die zwei Farben
+    und das Muster gewaehlt, die diesen vier Mittelwerten am naechsten kommen.
+    echt: 24-Bit-Farben; sonst die naechsten der 256 Terminalfarben.
+    Rueckgabe: 25 Zeilen aus (muster, vordergrund, hintergrund)."""
+    key = (name, cols, echt)
+    if key in _pic["zellen"]:
+        return _pic["zellen"][key]
+    px = bild_laden(name)[0]
+    bw = 160 // (cols * 2)
+    n = 4 * bw
+    rows = []
+    for cy in range(25):
+        row = []
+        for cx in range(cols):
+            m = []
+            for k in range(4):
+                r = g = b = 0
+                for j in range(cy * 8 + 4 * (k // 2), cy * 8 + 4 * (k // 2) + 4):
+                    for c in px[j][cx * 2 * bw + bw * (k % 2):cx * 2 * bw + bw * (k % 2) + bw]:
+                        r += RGB[c][0]
+                        g += RGB[c][1]
+                        b += RGB[c][2]
+                m.append((r / n, g / n, b / n))
+            best = None
+            for maske in range(8):                # Viertel 3 gehoert immer zum Hintergrund
+                f = []
+                for gruppe in (0, 1):
+                    teil = [m[i] for i in range(4) if (maske >> i & 1) == gruppe]
+                    if not teil:
+                        f.append(None)
+                        continue
+                    mittel = tuple(sum(v[k] for v in teil) / len(teil) for k in range(3))
+                    if echt:
+                        f.append(tuple(int(v + .5) for v in mittel))
+                    else:
+                        f.append(farbe256(mittel))
+                fehler = 0
+                for i in range(4):
+                    c = f[maske >> i & 1]
+                    c = c if echt else c[1]
+                    fehler += sum((a - b) ** 2 for a, b in zip(c, m[i]))
+                if best is None or fehler < best[0]:
+                    best = (fehler, maske, f[1] if f[1] is not None else f[0], f[0])
+            vg, hg = best[2], best[3]
+            row.append((best[1], vg if echt else vg[0], hg if echt else hg[0]))
+        rows.append(row)
+    _pic["zellen"][key] = rows
+    return rows
+
+
+def bild_text(name, cols, oy, ox, echt):
+    """Das Mischfarben-Bild als fertige Terminal-Ausgabe (an curses vorbei,
+    weil curses weder 24-Bit-Farben noch so viele Farbpaare kann)."""
+    out = []
+    for y, row in enumerate(bild_misch(name, cols, echt)):
+        out.append("\x1b[%d;%dH" % (oy + y + 1, ox + 1))
+        av = ah = None
+        for bits, vg, hg in row:
+            if bits == 15:
+                bits, hg = 0, vg
+            sgr = []
+            if bits and vg != av:
+                sgr.append("38;2;%d;%d;%d" % vg if echt else "38;5;%d" % vg)
+                av = vg
+            if hg != ah:
+                sgr.append("48;2;%d;%d;%d" % hg if echt else "48;5;%d" % hg)
+                ah = hg
+            if sgr:
+                out.append("\x1b[%sm" % ";".join(sgr))
+            out.append(VIERTEL[bits])
+        out.append("\x1b[0m")
+    return "".join(out)
+
+
 def bild_sixel(name, pw, ph):
     """Bild als Sixel-Grafik mit pw x ph Pixeln."""
     key = (name, pw, ph)
@@ -1591,6 +1682,8 @@ class CursesBackend:
         self.ascii = ascii_only
         self.wide = wide
         self.grafik = "block"             # block, sixel oder kitty
+        self.farben = None                # Blockbilder: "echt" (24 Bit), "256" oder None (curses)
+        self.farbwunsch = "auto"
         self.zelle = None                 # (breite, hoehe) eines Zeichens in Pixeln
         self.pic_da = None                # was gerade als Pixelgrafik auf dem Schirm steht
         self.erkennen(grafik)
@@ -1601,6 +1694,11 @@ class CursesBackend:
         if curses.has_colors():
             curses.start_color()
             self.mode = 256 if curses.COLORS >= 256 else 8
+        if self.mode == 256 and os.name != "nt" and not ascii_only:
+            term = os.environ.get("TERM", "")
+            echt = (os.environ.get("COLORTERM", "") in ("truecolor", "24bit") or "direct" in term
+                    or any(t in term for t in ("alacritty", "kitty", "foot", "wezterm", "ghostty")))
+            self.farben = "echt" if echt else "256"
         self.last = None
 
     def erkennen(self, wunsch):
@@ -1667,14 +1765,16 @@ class CursesBackend:
         oy, ox = (rows - H) // 2, (cols - W * sx) // 2
         zg = self.zellgroesse() if self.grafik == "sixel" else None
         pixel = self.grafik == "kitty" or (self.grafik == "sixel" and zg)
-        da = (s.pic, rows, cols, sx, zg)
-        if pixel and self.pic_da == da:
+        farben = self.farben if self.farbwunsch == "auto" else self.farben and self.farbwunsch
+        direkt = pixel or bool(farben)    # an curses vorbei schreiben
+        da = (s.pic, rows, cols, sx, zg, farben)
+        if direkt and self.pic_da == da:
             scr.refresh()                 # nur Textaenderungen (Infozeile)
             return
         self.bild_weg()
         scr.bkgd(" ", self.attr(rahmen, rahmen))
         scr.erase()
-        if not pixel:
+        if not direkt:
             for y, row in enumerate(bild_zellen(s.pic, W * sx)):
                 for x, (ch, vg, hg) in enumerate(row):
                     if self.ascii:
@@ -1685,6 +1785,11 @@ class CursesBackend:
                         pass
             return
         scr.refresh()
+        if not pixel:                     # Viertelbloecke mit Mischfarben
+            sys.stdout.write(bild_text(s.pic, W * sx, oy, ox, farben == "echt"))
+            sys.stdout.flush()
+            self.pic_da = da
+            return
         if self.grafik == "kitty":
             daten = bild_kitty(s.pic, W * sx, H)
         else:
@@ -4442,6 +4547,7 @@ def client(stdscr, lese, schreibe, args, sound):
     """Mitspieler: Bild anzeigen, Tasten schicken."""
     import threading
     be = CursesBackend(stdscr, args.ascii, not args.schmal, args.grafik)
+    be.farbwunsch = args.farben
     bild = Fernbild()
     lage = {"neu": True, "ende": False}
 
@@ -4639,6 +4745,9 @@ def main():
                     help="Darstellung der Originalbilder: echte Pixel per Sixel oder "
                          "Kitty-Protokoll, oder Blockzeichen (Standard: auto = was das "
                          "Terminal kann)")
+    ap.add_argument("--farben", choices=("auto", "echt", "256"), default="auto",
+                    help="Farben der Blockbilder: echt = 24 Bit, 256 = Terminalfarben "
+                         "(Standard: auto)")
     ap.add_argument("--kein-ton", action="store_true", help="Sound abschalten")
     ap.add_argument("--tontest", action="store_true",
                     help="Ton pruefen: zeigt Fehler an und spielt einige Effekte")
@@ -4678,7 +4787,9 @@ def main():
     sound = None if args.kein_ton else Sound()   # vor curses, falls die Audio-Bibliothek etwas ausgibt
 
     def wrapped(stdscr):
-        scr = Screen(CursesBackend(stdscr, args.ascii, not args.schmal, args.grafik))
+        be = CursesBackend(stdscr, args.ascii, not args.schmal, args.grafik)
+        be.farbwunsch = args.farben
+        scr = Screen(be)
         scr.sound = sound
         spiel(scr, args)
 
