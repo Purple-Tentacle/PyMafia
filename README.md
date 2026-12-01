@@ -104,6 +104,12 @@ The original plays its effects with small machine-code routines that write direc
 
 The SID model is a simplification of the real chip, so the effects are close to the original rather than identical. The original's eleventh effect is not included because the game never plays it.
 
+## Known quirks of the original
+
+These come from the original program and are kept on purpose:
+
+- **Rent:** the last paid month does not count. At the start of each turn the game subtracts one paid month; when the counter reaches zero, furniture worth 200-299 $ is impounded and the counter is set back to one, so this repeats every month. Renting for one month therefore leads to impounding on the very next turn. Pay the rent for several months at the same hideout ("die Miete bezahlen") to stop it.
+
 The remake has been tested with scripted random input, not against the original in play, so differences in balance are possible.
 
 ## Credits
