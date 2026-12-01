@@ -31,6 +31,7 @@ python3 mafia.py
 | `--seed N` | Fixed seed for the random number generator |
 | `--schmal` | One column per character (40x25) instead of the landscape picture |
 | `--grafik MODE` | How pictures are drawn: `auto` (default), `sixel`, `kitty` or `block` |
+| `--bloecke MODE` | Block characters of the large map: `auto` (default), `sextant` or `viertel` |
 | `--farben MODE` | Colours of block pictures: `auto` (default), `echt` (24-bit) or `256` |
 | `--kein-ton` | Switch the sound off |
 | `--tontest` | Check the sound: reports why there is none, or plays a few effects |
@@ -188,11 +189,22 @@ Different from the original:
 
 - The German screen texts are newly written. Names of ranks, weapons, vehicles and gangsters are unchanged.
 - The safe-cracking clicks are also shown as text, so the safe can be cracked without sound.
-- Doors are shown as letters instead of the original's custom icons, and the colours of the location screens were chosen for this remake.
+- In terminals smaller than 160x50 characters, doors are shown as letters instead of the original's icons. The colours of the location screens were chosen for this remake.
 - Movement uses `WASD` or the arrow keys.
 - Save and load were added; the original had no save game.
 - Online multiplayer was added; the original is hot-seat only.
 - Equal starting values for all players are optional; the original always rolls per player.
+
+## The large city map
+
+In a terminal of at least 160x50 characters the city map is drawn from the original's character set: every map square becomes four characters wide and two high, so the original icons for the doors, the dotted streets, the railway tracks and the walking figure appear as on the C64. Reduce the font size until the terminal reports 160 columns and 50 rows or more; a full-screen window usually gets there. In smaller terminals the map keeps its simple form with letters for the doors.
+
+The map is built from block characters:
+
+- **Sextants** (two by three points per character) keep 8x6 of each icon's 8x8 points. They are used automatically in Alacritty, kitty, foot, WezTerm and Ghostty, which draw these characters themselves.
+- **Quarter blocks** (two by two) keep 8x4 and work with every font. They are used everywhere else.
+
+`--bloecke sextant` or `--bloecke viertel` forces one of them. Colours follow `--farben`, as for the pictures. The large map needs a terminal with 256 colours and is not available on Windows.
 
 ## Pictures
 

@@ -1458,6 +1458,49 @@ def bild_text(name, cols, oy, ox, echt):
     return "".join(out)
 
 
+# Zeichensatz des Originals (Datei MF-ZEICHEN, 256 Zeichen zu 8x8 Punkten)
+ZS_BLOB = "c-mc5&1&OF5U#;sUxYo!UN8ujJb+-p_|U}fu_v*C&S69FDVu|7TlnC~$%O174Ow*Bw^&$*J{YqBJwO;R7`BhG(Zy!HQ&ZJyCE59q)T$qSUsb6k0D=&S)JiL*VASi$UT*}aDos;$3P;5_f>!Bus&uucDaS7r#hv2k9B9GNFo*~jeNY$I!|RK4Sf|XR;q2G(FK1^Zs4J~6DPMYC$^4@<-Bz}2d;9vrF~4l85$K<oSHeH%6u*+Jr=%3%&d#2nQIRc$BtCX?p1zDka-~5g3<*NwGbMuLx*|!vN?$5`OvdBnBh-*gO70(N1`LehPiq~DQ>tSmh`%j|6q8E!&(#2;NccQbOA-+Qo#aXYltiigOi3q@3l4yO72`moN$Dx^U0(4VME~0NIa19ip?T5T<^EG@Y}{;u{(017o8~g&xoZ{qe3}~{yq<EL$o)~RB59LIBHCV_3mA%sgoni6?m|@{B44Ic0Ao-D)c)_6`ZfuO0?57I_W8+fr{!DhZ`ZUgJP;S_VZYmMH5#pUw?AC7Cqx<^AT>e03eampdMA(ukhj(83Spg=QaelewDV~H9Lmk#GrMdCaBb8E_u(&#MUwFO)>q^7s@DS?58_U%@uBW%8&JvPyKbwB76DIBpFZ)~2;d;w`1QEot{0QqPf~GQ%@H~TZ&zIVy{LDFm+^VN-r8B&KCjkY2ebm-lHXN|^)xFd_ru!NmLtC4dmr<?I#<}tWQGPeU9IeDHN{7h=ec>rhG8@?Gx;nxS+(Xl$8QbAh2iG}W{#2Jq9oic(cI1Ev%7nYbLPqL;q&CThldEwO_tqKzV*D8`KNi_scgIR_UukDzde{KW`8iR#UJh|eq&kB`0w)J;p7BpzZ&Z-@v)opvfI)XHyPT3VG;kuzwo~ov|Lw7wzIxed?_ZA;stA1CMEY5-aI^1g-Y@N<&o-`I^y5iImN88%X_oHvUEO=)QZBDNGG`pL}S4kKU2~P<c<TFy^3*wHm)mj;=8@!Ik@G__c=9(vY>g<y5atFYHV^iVD|g;z&6cg%5%?5>GNrBeDM0naU%CewYp+QB8A&|c`jh?N)nzE|89d-fqvfzDYTI%$_3Q^@0a?v2q*){9e0-e<Yv3~EiOATtpg8$K|Eh>cKhRTzuPS5F?&Mf=z%sP*jEAmA8WeJ1L$_Y-8d&jW^G1)b=t6o@|`n==WqxR2>c__R0sfF27{vD^R2Jr<IQS?Fj=g(`{UQTr%u4@r;q<bsCF=@zW%4DV*m%)h7XNaCmxJzKS{0E)f|z(HE&m3t(L2IhL`bqzTVnd**>q<jRW=pZ^`c}g?gHmllx)qYRftPX<*%B9s36M!37H"
+_zs = {}
+
+
+def zeichen_muster(code, sextant):
+    """Ein Zeichen des Original-Zeichensatzes als 2 Zeilen x 4 Blockzeichen.
+    Jedes Blockzeichen deckt 2x4 Punkte: als Sextant (2x3) oder Viertelblock
+    (2x2). Rueckgabe: 8 Zeichen (oben links nach unten rechts)."""
+    key = (code, sextant)
+    if key in _zs:
+        return _zs[key]
+    if "roh" not in _zs:
+        _zs["roh"] = zlib.decompress(base64.b85decode(ZS_BLOB))
+    g = _zs["roh"][code * 8:code * 8 + 8]
+    dicht = sum(bin(b).count("1") for b in g) > 32      # ueberwiegend gesetzt: Luecken erhalten
+    mix = (lambda a, b: a & b) if dicht else (lambda a, b: a | b)
+    out = []
+    for j in (0, 4):
+        if sextant:
+            zeilen = (g[j], mix(g[j + 1], g[j + 2]), g[j + 3])
+        else:
+            zeilen = (mix(g[j], g[j + 1]), mix(g[j + 2], g[j + 3]))
+        for i in range(4):
+            p = 0
+            for r, z in enumerate(zeilen):
+                p |= (z >> (7 - 2 * i) & 1) << (2 * r) | (z >> (6 - 2 * i) & 1) << (2 * r + 1)
+            if not sextant:
+                out.append(VIERTEL[p])
+            elif p == 0:
+                out.append(" ")
+            elif p == 63:
+                out.append("█")
+            elif p == 21:
+                out.append("▌")
+            elif p == 42:
+                out.append("▐")
+            else:
+                out.append(chr(0x1FB00 + p - 1 - (p > 21) - (p > 42)))
+    _zs[key] = out
+    return out
+
+
 def bild_sixel(name, pw, ph):
     """Bild als Sixel-Grafik mit pw x ph Pixeln."""
     key = (name, pw, ph)
@@ -1551,6 +1594,7 @@ class Screen:
         self.status_text = ""
         self.info_text = ""
         self.pic = None                   # Name des gerade gezeigten Bildes
+        self.karte = None                 # Stadtplan als 1000 (zeichencode, farbe) fuer die grosse Karte
         self.sound = None
 
     def cls(self, border=None, bg=None, ink=None):
@@ -1563,6 +1607,7 @@ class Screen:
         self.cells = [[(" ", self.ink, self.bg)] * W for _ in range(H)]
         self.row = self.col = 0
         self.status_text = ""
+        self.karte = None
 
     def at(self, row, col=0):
         self.row, self.col = row, col
@@ -1684,6 +1729,9 @@ class CursesBackend:
         self.grafik = "block"             # block, sixel oder kitty
         self.farben = None                # Blockbilder: "echt" (24 Bit), "256" oder None (curses)
         self.farbwunsch = "auto"
+        self.bloecke = "auto"             # grosse Karte: sextant, viertel oder auto
+        self.sextant = False
+        self.karte_alt = None             # zuletzt gezeichnete grosse Karte
         self.zelle = None                 # (breite, hoehe) eines Zeichens in Pixeln
         self.pic_da = None                # was gerade als Pixelgrafik auf dem Schirm steht
         self.erkennen(grafik)
@@ -1699,6 +1747,8 @@ class CursesBackend:
             echt = (os.environ.get("COLORTERM", "") in ("truecolor", "24bit") or "direct" in term
                     or any(t in term for t in ("alacritty", "kitty", "foot", "wezterm", "ghostty")))
             self.farben = "echt" if echt else "256"
+            # diese Terminals zeichnen Sextant-Zeichen selbst, unabhaengig von der Schrift
+            self.sextant = any(t in term for t in ("alacritty", "kitty", "foot", "wezterm", "ghostty"))
         self.last = None
 
     def erkennen(self, wunsch):
@@ -1748,6 +1798,54 @@ class CursesBackend:
         except Exception:
             pass
         return self.zelle
+
+    def render_karte(self, s, rows, cols):
+        """Grosse Karte: jedes Feld 4x2 Blockzeichen aus dem Original-Zeichensatz.
+        Rueckgabe False, wenn das Terminal dafuer zu klein ist."""
+        farben = self.farben if self.farbwunsch == "auto" else self.farben and self.farbwunsch
+        if not farben or not self.wide or rows < 2 * H or cols < 4 * W:
+            return False
+        scr = self.scr
+        sextant = self.sextant if self.bloecke == "auto" else self.bloecke == "sextant"
+        oy, ox = (rows - 2 * H) // 2, (cols - 4 * W) // 2
+        da = ("karte", rows, cols, farben, sextant)
+        if self.pic_da != da:
+            self.bild_weg()
+            self.karte_alt = None
+        scr.bkgd(" ", self.attr(s.border, s.border))
+        scr.erase()
+        for text, row, farbe in ((s.status_text.upper()[:W], oy + 2 * H, 1),
+                                 (s.info_zeile(4 * W) if hasattr(s, "info_zeile") else "", oy + 2 * H + 1, 7)):
+            if text and row < rows:
+                try:
+                    scr.addstr(row, ox, "%-*s" % (min(4 * W, cols - ox - 1), text.upper()),
+                               self.attr(farbe if s.border != farbe else 0, s.border))
+                except self.c.error:
+                    pass
+        scr.refresh()
+        alt = self.karte_alt or [None] * (W * H)
+        out = []
+
+        def sgr(c, vorn):
+            if farben == "echt":
+                return "%d;2;%d;%d;%d" % ((38 if vorn else 48,) + RGB[c])
+            return "%d;5;%d" % (38 if vorn else 48, C256[c])
+
+        for i, feld in enumerate(s.karte):
+            if feld == alt[i]:
+                continue
+            code, farbe = feld
+            m = zeichen_muster(code, sextant)
+            for j in (0, 1):
+                out.append("\x1b[%d;%dH\x1b[%s;%sm%s" % (oy + 2 * (i // W) + j + 1, ox + 4 * (i % W) + 1,
+                                                        sgr(farbe, True), sgr(s.bg, False),
+                                                        "".join(m[4 * j:4 * j + 4])))
+        if out:
+            sys.stdout.write("".join(out) + "\x1b[0m")
+            sys.stdout.flush()
+        self.karte_alt = list(s.karte)
+        self.pic_da = da
+        return True
 
     def bild_weg(self):
         if self.pic_da:
@@ -1835,6 +1933,8 @@ class CursesBackend:
             return
         sx = 2 if (self.wide and cols >= 2 * W) else 1
         oy, ox = (rows - H) // 2, (cols - W * sx) // 2
+        if getattr(s, "karte", None) and not getattr(s, "pic", None) and self.render_karte(s, rows, cols):
+            return
         if getattr(s, "pic", None):
             self.render_bild(s, rows, cols)
             rahmen = bild_laden(s.pic)[1]
@@ -2684,11 +2784,15 @@ class Game:
             else:
                 ch, inv = glyph(code)
                 s.cells[i // W][i % W] = (ch, 15, col) if inv else (ch, col, 15)
+        karte = [(code, DATA["mapcol"][i] & 15) for i, code in enumerate(DATA["map"])]
         if P:
             if P.tp == 3:                                 # 2002
                 s.put(569 // W, 569 % W, "G", 1, 6)
+                karte[569] = (135, 6)
             if P.tp == 5:                                 # 2003
                 s.put(861 // W, 861 % W, "B", 1, 2)
+                karte[861] = (130, 2)
+            s.karte = karte
 
     def legende(self):
         s = self.s
@@ -2718,8 +2822,12 @@ class Game:
                 s.status_text = "schritte: %d   m=menue  l=legende" % self.ms
                 under = s.cells[P.po // W][P.po % W]
                 s.put(P.po // W, P.po % W, "☻", 2 if blink else 1, 12)
+                feld = s.karte[P.po]
+                if blink:                                 # 2006: die Figur blinkt
+                    s.karte[P.po] = (193, 0)
                 k = s.key(0.35, "m")
                 s.cells[P.po // W][P.po % W] = under
+                s.karte[P.po] = feld
                 if k is None:
                     blink = not blink
                     continue
@@ -4386,7 +4494,8 @@ class NetBackend:
                 c.send({"t": "i", "p": info[0], "e": info[1]})
 
     def render(self, s):
-        frame = {"t": "f", "b": s.border, "s": s.status_text, "p": s.pic or "",
+        frame = {"t": "f", "b": s.border, "s": s.status_text, "p": s.pic or "", "h": s.bg,
+                 "k": "".join("%02x%x" % f for f in s.karte) if s.karte else "",
                  "c": "".join(c[0] for row in s.cells for c in row),
                  "f": "".join("%x" % c[1] for row in s.cells for c in row),
                  "g": "".join("%x" % c[2] for row in s.cells for c in row)}
@@ -4518,6 +4627,8 @@ class Fernbild:
         self.cells = [[(" ", 0, 9)] * W for _ in range(H)]
         self.status_text = ""
         self.pic = None
+        self.karte = None
+        self.bg = 15
         self.teile, self.extra = [], ""
 
     def info_zeile(self, breite):
@@ -4537,6 +4648,10 @@ class Fernbild:
             return
         self.border = int(m["b"]) & 15
         self.status_text = str(m["s"])[:W]
+        k = str(m.get("k", ""))
+        self.bg = int(m.get("h", 15)) & 15
+        self.karte = ([(int(k[i:i + 2], 16), int(k[i + 2], 16)) for i in range(0, 3 * W * H, 3)]
+                      if len(k) == 3 * W * H else None)
         p = str(m.get("p", ""))
         self.pic = p if p in PIC_ORT or p in ("gtp", "pzug", "sieg", "titel") else None
         self.cells = [[(c[y * W + x], int(f[y * W + x], 16), int(g[y * W + x], 16))
@@ -4547,7 +4662,7 @@ def client(stdscr, lese, schreibe, args, sound):
     """Mitspieler: Bild anzeigen, Tasten schicken."""
     import threading
     be = CursesBackend(stdscr, args.ascii, not args.schmal, args.grafik)
-    be.farbwunsch = args.farben
+    be.farbwunsch, be.bloecke = args.farben, args.bloecke
     bild = Fernbild()
     lage = {"neu": True, "ende": False}
 
@@ -4748,6 +4863,9 @@ def main():
     ap.add_argument("--farben", choices=("auto", "echt", "256"), default="auto",
                     help="Farben der Blockbilder: echt = 24 Bit, 256 = Terminalfarben "
                          "(Standard: auto)")
+    ap.add_argument("--bloecke", choices=("auto", "sextant", "viertel"), default="auto",
+                    help="Blockzeichen der grossen Karte (ab 160x50 Zeichen): Sextanten sind "
+                         "feiner, fehlen aber in manchen Schriften (Standard: auto)")
     ap.add_argument("--kein-ton", action="store_true", help="Sound abschalten")
     ap.add_argument("--tontest", action="store_true",
                     help="Ton pruefen: zeigt Fehler an und spielt einige Effekte")
@@ -4788,7 +4906,7 @@ def main():
 
     def wrapped(stdscr):
         be = CursesBackend(stdscr, args.ascii, not args.schmal, args.grafik)
-        be.farbwunsch = args.farben
+        be.farbwunsch, be.bloecke = args.farben, args.bloecke
         scr = Screen(be)
         scr.sound = sound
         spiel(scr, args)
